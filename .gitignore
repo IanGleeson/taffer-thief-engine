@@ -1,0 +1,8 @@
+# build output
+*.obj
+*.exp
+*.lib
+dxgi.dll
+dist/
+sigs/*.exe
+__pycache__/

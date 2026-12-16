@@ -1,0 +1,87 @@
+// tfe_sigs.h - written by make_sigs.py (tfe_sigs.txt): do not edit. Patterns made from Thief1Remastered.exe 6B10AA78,
+// checked against 6B1C7F6F (hints = the addresses in that build, tried first).
+// kind 0: code, address = match + off. kind 1: data, address = match + end + disp32 at match + dispOff (+ addend);
+// kind 2: data read image-base-relative ([reg+reg*4+disp32]), address = disp32 at match + dispOff (+ addend);
+// kind 3: a structure offset, the signed disp8/disp32/imm32 at match + dispOff (end = its size, 1 or 4), hint =
+// its value in the checked build; the proxy uses the value read from the code;
+// pat2 (when present) is a second reference that has to agree. at/at2 = where the pattern starts and hint =
+// the address, both in the checked build: tried first, the code is scanned only when they do not match.
+
+enum {
+    TFE_SIG_RVA_CMD_SETS,
+    TFE_SIG_RVA_CMD_TABLE,
+    TFE_SIG_RVA_CMD_COUNTS,
+    TFE_SIG_RVA_SERVICE_MGR,
+    TFE_SIG_RVA_IID_QUESTDATA,
+    TFE_SIG_RVA_LOADOUT_DIRTY,
+    TFE_SIG_RVA_FN_LOADOUT_LIST,
+    TFE_SIG_RVA_KEX_CONSOLE_FN,
+    TFE_SIG_RVA_KEX_ARGS_PTR,
+    TFE_SIG_RVA_ZIP_LOAD,
+    TFE_SIG_RVA_RML_LOADTEX,
+    TFE_SIG_RVA_OVL_DESTROY_ZERO,
+    TFE_SIG_RVA_FN_SHOP_ICON_CLAIM,
+    TFE_SIG_RVA_SHOP_ICON_SLOTS,
+    TFE_SIG_RVA_FN_LOADOUT_ADD,
+    TFE_SIG_RVA_LOADOUT_LISTS,
+    TFE_SIG_RVA_OBJSRV_PTR,
+    TFE_SIG_RVA_SQ_INHERITS_CALL,
+    TFE_SIG_RVA_RMLFILE_VT,
+    TFE_SIG_OFF_KEX_HEAD,
+    TFE_SIG_OFF_KEX_TAIL,
+    TFE_SIG_COUNT
+};
+
+#ifndef SIGDEF_DEFINED
+#define SIGDEF_DEFINED
+typedef struct { const char *name; unsigned char mod, kind; int off; const char *pat;
+                 int dispOff, end, addend; const char *pat2; int dispOff2, end2; unsigned at, at2, hint; } SigDef;
+#endif
+
+static const SigDef g_tfeSigDefs[TFE_SIG_COUNT] = {
+    { "RVA_CMD_SETS", 0, 1, 0, "8B 0D ?? ?? ?? ?? 81 F9 00 01 00 00 75 17 48 8D 15 ?? ?? ?? ?? B9 01 00 00 00 E8 ?? ?? ?? ?? 8B 0D ?? ?? ?? ?? 4C 8D 05 ?? ?? ?? ?? 48 8D 15 ?? ?? ?? ?? 85 C9 7E 12 49 8B C0 48 39 10 74 3A FF C3", 2, 6, 0, "48 83 EC 20 8B 0D ?? ?? ?? ?? 81 F9 00 01 00 00 75 17 48 8D 15 ?? ?? ?? ?? B9 01 00 00 00 E8 ?? ?? ?? ?? 8B 0D ?? ?? ?? ?? 33 FF", 6, 10, 0x19056Bu, 0x1A5F68u, 0x19C7CE8u },
+    { "RVA_CMD_TABLE", 0, 1, 0, "4C 8D 05 ?? ?? ?? ?? 48 8D 15 ?? ?? ?? ?? 85 C9 7E 12 49 8B C0 48 39 10 74 3A FF C3", 3, 7, 0, "4C 8D 0D ?? ?? ?? ?? 4C 8D 05 ?? ?? ?? ?? 85 C9 7E 18 49 8B D1 66 0F 1F 44 00 00 4C 39 02 74 39 FF C0 48 83 C2 08 3B C1 7C F1 48 63 C1 4D 89 04 C1 48 8D 15 ?? ?? ?? ?? C7 04 82 01 00 00 00 39 3D ?? ?? ?? ?? 75 0A C7 05 ?? ?? ?? ?? FF FF FF FF FF C1 89 0D ?? ?? ?? ?? E8 ?? ?? ?? ??", 3, 7, 0x190590u, 0x1A5F95u, 0x19E7600u },
+    { "RVA_CMD_COUNTS", 0, 1, 0, "48 8D 15 ?? ?? ?? ?? C7 04 82 01 00 00 00 83 3D ?? ?? ?? ?? 00 75 0A C7 05 ?? ?? ?? ?? FF FF FF FF FF C1 89 0D ?? ?? ?? ?? C7 44 24 48 01 00 00 00", 3, 7, 0, "48 8D 15 ?? ?? ?? ?? C7 04 82 01 00 00 00 39 3D ?? ?? ?? ?? 75 0A C7 05 ?? ?? ?? ?? FF FF FF FF FF C1 89 0D ?? ?? ?? ?? E8 ?? ?? ?? ??", 3, 7, 0x1905BBu, 0x1A5FC6u, 0x19E7E00u },
+    { "RVA_SERVICE_MGR", 0, 1, 0, "48 8B 0D ?? ?? ?? ?? 33 DB 48 89 05 ?? ?? ?? ??", 3, 7, 0, "48 8B 0D ?? ?? ?? ?? 48 85 C9 74 1C 48 8B 01 4C 8D 44 24 70 48 8D 15 ?? ?? ?? ?? FF 10 85 C0 75 07 48 8B 5C 24 70 EB 02 33 DB 48 89 5C 24 78 48 8B 03", 3, 7, 0x3F2E3u, 0x3F714u, 0xF6F8370u },
+    { "RVA_IID_QUESTDATA", 0, 1, 0, "48 8D 15 ?? ?? ?? ?? FF 10 85 C0 75 07 48 8B 7C 24 30 EB 02 33 FF 48 89 7C 24 30 48 8B 07 48 8D 15 ?? ?? ?? ?? 48 8B CF FF 50 30", 3, 7, 0, "48 8D 15 ?? ?? ?? ?? FF 10 85 C0 75 07 48 8B 5C 24 38 EB 02 33 DB 48 89 5C 24 38 48 8B 03 48 8D 15 ?? ?? ?? ?? 48 8B CB FF 50 30", 3, 7, 0x295F97u, 0x296047u, 0xC8FC90u },
+    { "RVA_LOADOUT_DIRTY", 0, 1, 0, "83 3D ?? ?? ?? ?? 00 74 0F E8 ?? ?? ?? ?? C7 05 ?? ?? ?? ?? 00 00 00 00", 2, 7, 0, "BA 02 00 00 00 E8 ?? ?? ?? ?? 33 C0 C7 05 ?? ?? ?? ?? 01 00 00 00", 14, 22, 0x2B1BB3u, 0x2B2944u, 0xF7232B8u },
+    { "RVA_FN_LOADOUT_LIST", 0, 0, 0, "48 89 5C 24 18 89 54 24 10 48 89 4C 24 08 55 56 57 41 54 41 55 41 56 41 57 48 8D 6C 24 D9", 0, 0, 0, 0, 0, 0, 0x2B1410u, 0, 0x2B1410u },
+    { "RVA_KEX_CONSOLE_FN", 0, 0, 0, "40 53 48 83 EC 20 65 48 8B 04 25 58 00 00 00 BA 30 01 00 00 48 8B 08 8B 04 0A 39 05 ?? ?? ?? ?? 7E 70", 0, 0, 0, 0, 0, 0, 0x13E420u, 0, 0x13E420u },
+    { "RVA_KEX_ARGS_PTR", 0, 1, 0, "48 83 EC 28 E8 ?? ?? ?? ?? 48 89 05 ?? ?? ?? ??", 12, 16, 0, "48 8B 05 ?? ?? ?? ?? 8B B0 2C 00 01 00 E8 ?? ?? ?? ?? 83 F8 01", 3, 7, 0xA5D0u, 0x60F4Fu, 0x19C7E90u },
+    { "RVA_ZIP_LOAD", 0, 0, 0, "48 89 4C 24 08 56 57 41 56 48 81 EC D0 02 00 00", 0, 0, 0, 0, 0, 0, 0x49E070u, 0, 0x49E070u },
+    { "RVA_RML_LOADTEX", 0, 0, 0, "48 89 5C 24 08 55 56 57 41 54 41 55 41 56 41 57 48 8D AC 24 50 F9 FF FF", 0, 0, 0, 0, 0, 0, 0x5B1FA0u, 0, 0x5B1FA0u },
+    { "RVA_OVL_DESTROY_ZERO", 0, 0, 15, "0F 11 44 37 10 0F 11 44 37 20 0F 11 44 37 30 48 89 44 37 40", 0, 0, 0, 0, 0, 0, 0x45205Fu, 0, 0x45206Eu },
+    { "RVA_FN_SHOP_ICON_CLAIM", 0, 0, 0, "48 89 5C 24 18 48 89 6C 24 20 56 57 41 55 41 56 41 57 48 83 EC 20 80 79 2C 00", 0, 0, 0, 0, 0, 0, 0x424330u, 0, 0x424330u },
+    { "RVA_SHOP_ICON_SLOTS", 0, 1, 0, "48 8D 1D ?? ?? ?? ?? F3 0F 10 35 ?? ?? ?? ?? 48 8D 05 ?? ?? ?? ??", 3, 7, 0, "48 8D 1D ?? ?? ?? ?? 48 6B C8 38 44 89 5C 19 28", 3, 7, 0x421B62u, 0x4241A1u, 0x19D3480u },
+    { "RVA_FN_LOADOUT_ADD", 0, 0, 0, "48 89 5C 24 08 48 89 6C 24 10 48 89 74 24 18 48 89 7C 24 20 41 54 41 56 41 57 48 81 EC 80 00 00 00 8B DA", 0, 0, 0, 0, 0, 0, 0x2AEDE0u, 0, 0x2AEDE0u },
+    { "RVA_LOADOUT_LISTS", 0, 1, 0, "48 8B 1D ?? ?? ?? ?? 48 3B DF 74 29 48 8D 4B 28", 3, 7, 0, "48 8D 0D ?? ?? ?? ?? 48 8B 51 08 48 3B 51 10 0F 84 ?? ?? ?? ??", 3, 7, 0x2AE8D9u, 0x2AEE29u, 0x14B0240u },
+    { "RVA_OBJSRV_PTR", 0, 1, 0, "48 8B 0D ?? ?? ?? ?? 48 8D 54 24 60 48 8B 01 FF 50 60 8B 18 E9 ?? ?? ?? ?? 41 8B C8", 3, 7, 0, "48 8B 0D ?? ?? ?? ?? 48 8B 01 48 8D 55 40 FF 50 60", 3, 7, 0x2C8A3Bu, 0x2C94CCu, 0xF723398u },
+    { "RVA_SQ_INHERITS_CALL", 0, 0, 0, "48 8B 0D ?? ?? ?? ?? 48 8B 01 44 8B C7 48 8D 54 24 70 FF 90 80 00 00 00", 0, 0, 0, 0, 0, 0, 0x2EC688u, 0, 0x2EC688u },
+    { "RVA_RMLFILE_VT", 0, 1, 0, "48 8D 05 ?? ?? ?? ?? 48 89 06 EB 03 49 8B F7 48 89 75 BF", 3, 7, 0, 0, 0, 0, 0x5AF82Cu, 0, 0xC70DE8u },
+    { "OFF_KEX_HEAD", 0, 3, 0, "48 89 98 ?? ?? ?? ?? 48 8B 88 48 00 01 00 48 85 C9", 3, 4, 0, 0, 0, 0, 0x1406C1u, 0, 0x10040u },
+    { "OFF_KEX_TAIL", 0, 3, 0, "48 89 98 ?? ?? ?? ?? EB 66 48 8D 05 ?? ?? ?? ??", 3, 4, 0, 0, 0, 0, 0x1406D8u, 0, 0x10048u },
+};
+
+static unsigned g_tfeSigRva[TFE_SIG_COUNT];
+
+#define RVA_CMD_SETS (g_tfeSigRva[TFE_SIG_RVA_CMD_SETS])
+#define RVA_CMD_TABLE (g_tfeSigRva[TFE_SIG_RVA_CMD_TABLE])
+#define RVA_CMD_COUNTS (g_tfeSigRva[TFE_SIG_RVA_CMD_COUNTS])
+#define RVA_SERVICE_MGR (g_tfeSigRva[TFE_SIG_RVA_SERVICE_MGR])
+#define RVA_IID_QUESTDATA (g_tfeSigRva[TFE_SIG_RVA_IID_QUESTDATA])
+#define RVA_LOADOUT_DIRTY (g_tfeSigRva[TFE_SIG_RVA_LOADOUT_DIRTY])
+#define RVA_FN_LOADOUT_LIST (g_tfeSigRva[TFE_SIG_RVA_FN_LOADOUT_LIST])
+#define RVA_KEX_CONSOLE_FN (g_tfeSigRva[TFE_SIG_RVA_KEX_CONSOLE_FN])
+#define RVA_KEX_ARGS_PTR (g_tfeSigRva[TFE_SIG_RVA_KEX_ARGS_PTR])
+#define RVA_ZIP_LOAD (g_tfeSigRva[TFE_SIG_RVA_ZIP_LOAD])
+#define RVA_RML_LOADTEX (g_tfeSigRva[TFE_SIG_RVA_RML_LOADTEX])
+#define RVA_OVL_DESTROY_ZERO (g_tfeSigRva[TFE_SIG_RVA_OVL_DESTROY_ZERO])
+#define RVA_FN_SHOP_ICON_CLAIM (g_tfeSigRva[TFE_SIG_RVA_FN_SHOP_ICON_CLAIM])
+#define RVA_SHOP_ICON_SLOTS (g_tfeSigRva[TFE_SIG_RVA_SHOP_ICON_SLOTS])
+#define RVA_FN_LOADOUT_ADD (g_tfeSigRva[TFE_SIG_RVA_FN_LOADOUT_ADD])
+#define RVA_LOADOUT_LISTS (g_tfeSigRva[TFE_SIG_RVA_LOADOUT_LISTS])
+#define RVA_OBJSRV_PTR (g_tfeSigRva[TFE_SIG_RVA_OBJSRV_PTR])
+#define RVA_SQ_INHERITS_CALL (g_tfeSigRva[TFE_SIG_RVA_SQ_INHERITS_CALL])
+#define RVA_RMLFILE_VT (g_tfeSigRva[TFE_SIG_RVA_RMLFILE_VT])
+#define OFF_KEX_HEAD (g_tfeSigRva[TFE_SIG_OFF_KEX_HEAD])
+#define OFF_KEX_TAIL (g_tfeSigRva[TFE_SIG_OFF_KEX_TAIL])
