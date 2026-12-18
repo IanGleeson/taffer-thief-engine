@@ -71,5 +71,5 @@ Windows loads a `dxgi.dll` from the game folder into the game in place of its ow
 - `tfe_fixes.c`: the fixes and features above, and the menu-file route that reads `tfengine.kpf`'s pages.
 - `tfe_sigs.c`, `tfe_sigs.h`, `sigs/`: the game addresses by byte pattern.
 - `tfengine/`: the mod's files (menu pages, and the Mods-page picture with its source in `art_src/`).
-- [analysis/engine-plugins.md](analysis/engine-plugins.md): the research behind the plugin interface and what's planned next (menu pages from every mod, page extensions, a Lua bridge).
+- [analysis/engine-plugins.md](analysis/engine-plugins.md): the research behind the plugin interface, menu pages from every mod, page extensions and the Lua bridge (all built since; the devlog has how each turned out).
 - [docs/devlog.md](docs/devlog.md): the development log. The engine's history before this repository (proxy v46-v52) is in Taffer's Co-op's log.

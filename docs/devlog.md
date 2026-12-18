@@ -224,6 +224,66 @@ overlay items" (FEAT_OVL_ITEMS).
   names the feature.
 - Final pass (etest -Tag fin, the engine step: the Engine tab's "256 overlay items" row on; ovmany om3: 150 items); 0 ERROR.
 
+### Soft edges in overlay items (v69; 18 December 2026, still 1.7.0)
+
+From the same wiki page (CreateTOverlayItemFromBitmap with an RGBA PNG "renders invisible") and our own notes (DrawBitmap
+into an item drops semi-transparent pixels). Measured first (test mod tfova, run a0: orange at alpha 0-255 in 8 columns
+over grey 128): an item from the picture showed 128,112,96 at alpha 128 where DrawHUD's DrawBitmap showed the right
+192,128,64; over an opaque fill the item turned see-through. RE: the item's picture is drawn on the GPU by the 2D layer
+(darkHW2DLocal DrawBitmap 0x341B50: the picture as a texture, format 1 = RGBA, a quad), and the overlay renderer draws
+the item on the screen (0x3397F0); both with state +1A40h bits 4-19 = 5544h, which Vulkan's pipeline builder (0xE6600,
+codes mapped at 0xE58F0 / 0xE5970: 0 zero, 1 one, 4 source alpha, 5 one minus it) reads as colour and alpha both
+SRC_ALPHA / INV_SRC_ALPHA. So an item kept colour x a and alpha a x a, and the screen draw multiplied by a again.
+Fix: items hold premultiplied colour. Drawing into an item uses ONE for the source alpha (the call of the batch draw for
+item textures inside vt+0x118, RVA_HW2D_ITEM_CALL, sets a flag; the immediate quads' draw RVA_2D_QUADS changes the state
+for the draw when it is 5544h); fills (vt+0x108, found from the 2D layer's vtable) are multiplied by their alpha; the
+screen draw (RVA_OVL_COMPOSITE) uses ONE for the source colour, each item's colour multiplied by its alpha for the draw
+and put back after. Only the script overlay service makes entries in that renderer (other users only switch it or
+release), so nothing else changes. v61's check of vt+0x118's first bytes is untouched (the call inside it is replaced).
+Engine tab row "Soft edges in overlay items" (FEAT_OVL_ALPHA).
+- Offline (scratchpad ov/ova_test.c, both builds): installed, the hooks in place, the states for each draw, colours
+  premultiplied and put back, fills; 0 failed.
+- In the game: a1 without the engine as a0; a2 (Vulkan) and a3 (Direct3D 11) with it: every column of the items made from
+  the picture (opaque fill off), redrawn into an item, and the non-power-of-two one equals DrawHUD's DrawBitmap, the item
+  over its opaque fill equals the picture over black; text drawn into an item keeps its soft shadow. FillTOverlay with
+  palette colour 4 looked the same with and without (barely visible either way: not a check of fills).
+- Review: state fields, the quads' draw restore, the composite's entries, the fill (a real clear, only for GPU canvases),
+  v61/v64 interplay confirmed. Changed: the install order, so that a step failing leaves items no worse than the game's
+  (quads' draw, item call, screen draw, fill last). Noted: lines and outlines (0x1199D0) aren't covered; DrawLine can't
+  draw translucent colours today.
+
+### Overlay handlers taken away while they run (v68; 18 December 2026, still 1.7.0)
+
+From the Thief-Research wiki's HUD page ("do not call DarkOverlay.RemoveHandler inside DrawHUD", a null `_class` at
+0x9F7554). RE (old build): AddHandler / RemoveHandler (0x2E20F0 / 0x2E2360) keep the handlers in one list (node +30h the
+next, head 0x14AD768 = the list object 0x14AD760 + 8); the overlay service (0xF720220, vt+28h its one handler) calls the
+list object, whose ten methods walk the list. DrawHUD (0x2D6C90) reads the whole chain first and calls the handlers from
+the last to the first; the other nine (DrawTOverlay, OnUIEnterMode, CanEnableElement, IsMouseOver, MouseClick,
+MouseDblClick, HandleImpulse, HandleKey, one more) call a handler and read its next pointer after the call. A node belongs
+to its Squirrel instance; the instance's release hook (0x2D75B0) unlinks and frees it. Reproduced without the engine
+(test mod tfovh, run h0): RemoveHandler of the running handler in DrawTOverlay ended that walk (the next handler missed
+the frame), and a handler removed and let go of in DrawHUD crashed the game at once.
+Fix: the ten methods are wrapped (their vtable slots) and count the walks running. During one, RemoveHandler of a listed
+handler is held, and so is a release (the node stays listed and allocated, its object made null so the method lookup
+0x2D5990 skips it). When the outermost walk returns the held changes are made in order: a removal unlinks as the game
+does (and takes the list object off the service when the list empties), a release runs the game's hook. AddHandler of a
+handler with a removal held cancels it. ShockOverlay has a twin of each function (byte-identical apart from addresses)
+with its own list; the DarkOverlay ones are told apart by their use of its service at a fixed place (OvhFind, one new
+sig RVA_OVLSRV_PTR), and the list object's vtable is checked (10 code pointers between two RTTI pointers, each reading
+the head). Engine tab row "Overlay handlers taken away safely" (FEAT_OVL_HANDLERS).
+- Offline (scratchpad ov/ovh_test.c, both builds): installed, the hooks in place, then with fake game functions: held
+  during a walk and unlinked after, the head, an emptied list off the service once, a release held and its node made
+  null, removed and added back, removed then released, a node not listed, nested walks, a repeated removal, the fifth
+  argument passed on; 0 failed.
+- In the game: h0 without the engine (crash at the step above), h1 / h2 with it: every step passed, the removed and
+  released handlers never called again, the others called on the frame of the change, alive at the end; 0 ERROR.
+- Review (subagent, against both builds' code): walks, wrappers, node and VM layout, flush and the empty-list call
+  confirmed. Fixed: a held removal left the node's object live, so a forward walk still reached and called a handler
+  another one had just removed (the game's unlink would have skipped it): its object is now made null while held and
+  put back when the removal is made or cancelled. ovh_test extended (skipped during the walk, object back after, and
+  after a cancel). In the game, h3 (tfovh with two more steps: Q removes R, later in the same DrawTOverlay walk -> R not
+  called on that frame or after; Q removes R2 and adds it back -> R2 called on) and every earlier step passed; 0 ERROR.
+
 ### 1.7.0: the shop opened up to mods, page stylesheets (v67; 18 December 2026)
 
 User (after the playthrough): split taste settings out of the engine into Taffer's Tweaks, "the cleanest, most moddable way". The engine now provides the means and the mods the features: it keeps no shop settings and changes the shop only on a mod's word.
@@ -426,63 +486,3 @@ at +0x18, count +0xE24.
   the frame function (unwind data for crash reports). (3) A layer not the checked one empties the pages too. Offline test
   now runs the game's own hooked reset on the fake layer (a reset with no draw drops the pages); both builds 0 failed; in
   the game ovmany of5 (150 shown, no crash) and etest of6 (all steps), 0 ERROR.
-
-### Overlay handlers taken away while they run (v68; 18 December 2026, still 1.7.0)
-
-From the Thief-Research wiki's HUD page ("do not call DarkOverlay.RemoveHandler inside DrawHUD", a null `_class` at
-0x9F7554). RE (old build): AddHandler / RemoveHandler (0x2E20F0 / 0x2E2360) keep the handlers in one list (node +30h the
-next, head 0x14AD768 = the list object 0x14AD760 + 8); the overlay service (0xF720220, vt+28h its one handler) calls the
-list object, whose ten methods walk the list. DrawHUD (0x2D6C90) reads the whole chain first and calls the handlers from
-the last to the first; the other nine (DrawTOverlay, OnUIEnterMode, CanEnableElement, IsMouseOver, MouseClick,
-MouseDblClick, HandleImpulse, HandleKey, one more) call a handler and read its next pointer after the call. A node belongs
-to its Squirrel instance; the instance's release hook (0x2D75B0) unlinks and frees it. Reproduced without the engine
-(test mod tfovh, run h0): RemoveHandler of the running handler in DrawTOverlay ended that walk (the next handler missed
-the frame), and a handler removed and let go of in DrawHUD crashed the game at once.
-Fix: the ten methods are wrapped (their vtable slots) and count the walks running. During one, RemoveHandler of a listed
-handler is held, and so is a release (the node stays listed and allocated, its object made null so the method lookup
-0x2D5990 skips it). When the outermost walk returns the held changes are made in order: a removal unlinks as the game
-does (and takes the list object off the service when the list empties), a release runs the game's hook. AddHandler of a
-handler with a removal held cancels it. ShockOverlay has a twin of each function (byte-identical apart from addresses)
-with its own list; the DarkOverlay ones are told apart by their use of its service at a fixed place (OvhFind, one new
-sig RVA_OVLSRV_PTR), and the list object's vtable is checked (10 code pointers between two RTTI pointers, each reading
-the head). Engine tab row "Overlay handlers taken away safely" (FEAT_OVL_HANDLERS).
-- Offline (scratchpad ov/ovh_test.c, both builds): installed, the hooks in place, then with fake game functions: held
-  during a walk and unlinked after, the head, an emptied list off the service once, a release held and its node made
-  null, removed and added back, removed then released, a node not listed, nested walks, a repeated removal, the fifth
-  argument passed on; 0 failed.
-- In the game: h0 without the engine (crash at the step above), h1 / h2 with it: every step passed, the removed and
-  released handlers never called again, the others called on the frame of the change, alive at the end; 0 ERROR.
-- Review (subagent, against both builds' code): walks, wrappers, node and VM layout, flush and the empty-list call
-  confirmed. Fixed: a held removal left the node's object live, so a forward walk still reached and called a handler
-  another one had just removed (the game's unlink would have skipped it): its object is now made null while held and
-  put back when the removal is made or cancelled. ovh_test extended (skipped during the walk, object back after, and
-  after a cancel). In the game, h3 (tfovh with two more steps: Q removes R, later in the same DrawTOverlay walk -> R not
-  called on that frame or after; Q removes R2 and adds it back -> R2 called on) and every earlier step passed; 0 ERROR.
-
-### Soft edges in overlay items (v69; 18 December 2026, still 1.7.0)
-
-From the same wiki page (CreateTOverlayItemFromBitmap with an RGBA PNG "renders invisible") and our own notes (DrawBitmap
-into an item drops semi-transparent pixels). Measured first (test mod tfova, run a0: orange at alpha 0-255 in 8 columns
-over grey 128): an item from the picture showed 128,112,96 at alpha 128 where DrawHUD's DrawBitmap showed the right
-192,128,64; over an opaque fill the item turned see-through. RE: the item's picture is drawn on the GPU by the 2D layer
-(darkHW2DLocal DrawBitmap 0x341B50: the picture as a texture, format 1 = RGBA, a quad), and the overlay renderer draws
-the item on the screen (0x3397F0); both with state +1A40h bits 4-19 = 5544h, which Vulkan's pipeline builder (0xE6600,
-codes mapped at 0xE58F0 / 0xE5970: 0 zero, 1 one, 4 source alpha, 5 one minus it) reads as colour and alpha both
-SRC_ALPHA / INV_SRC_ALPHA. So an item kept colour x a and alpha a x a, and the screen draw multiplied by a again.
-Fix: items hold premultiplied colour. Drawing into an item uses ONE for the source alpha (the call of the batch draw for
-item textures inside vt+0x118, RVA_HW2D_ITEM_CALL, sets a flag; the immediate quads' draw RVA_2D_QUADS changes the state
-for the draw when it is 5544h); fills (vt+0x108, found from the 2D layer's vtable) are multiplied by their alpha; the
-screen draw (RVA_OVL_COMPOSITE) uses ONE for the source colour, each item's colour multiplied by its alpha for the draw
-and put back after. Only the script overlay service makes entries in that renderer (other users only switch it or
-release), so nothing else changes. v61's check of vt+0x118's first bytes is untouched (the call inside it is replaced).
-Engine tab row "Soft edges in overlay items" (FEAT_OVL_ALPHA).
-- Offline (scratchpad ov/ova_test.c, both builds): installed, the hooks in place, the states for each draw, colours
-  premultiplied and put back, fills; 0 failed.
-- In the game: a1 without the engine as a0; a2 (Vulkan) and a3 (Direct3D 11) with it: every column of the items made from
-  the picture (opaque fill off), redrawn into an item, and the non-power-of-two one equals DrawHUD's DrawBitmap, the item
-  over its opaque fill equals the picture over black; text drawn into an item keeps its soft shadow. FillTOverlay with
-  palette colour 4 looked the same with and without (barely visible either way: not a check of fills).
-- Review: state fields, the quads' draw restore, the composite's entries, the fill (a real clear, only for GPU canvases),
-  v61/v64 interplay confirmed. Changed: the install order, so that a step failing leaves items no worse than the game's
-  (quads' draw, item call, screen draw, fill last). Noted: lines and outlines (0x1199D0) aren't covered; DrawLine can't
-  draw translucent colours today.
