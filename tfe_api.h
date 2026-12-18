@@ -191,6 +191,7 @@ typedef struct TfeApi {
     // --- the menus' Lua (version 2) ---
     // The menus' Lua reaches it as tfe_call("<plugin>.<name>", ...), e.g. tfe_call("hello.greet", "Garrett") from a page
     // script or a menu/ext/<page>.lua. name: letters, digits, _ and - (no dot). Adding a name again replaces it. 1 = in.
+    // Mods' scripts call it too, as TfEngine.Call("<plugin>.<name>", ...) (Taffer's Engine 1.8.0), on the scripts' thread.
     // (The engine's own: tfe_call("engine.version"), tfe_call("engine.state"), tfe_call("engine.set", key, value),
     // tfe_call("engine.setting", key), tfe_call("engine.modsettings").)
     int (*LuaFunction)(TfePlugin *self, const char *name, TfeLuaFn fn, void *user);

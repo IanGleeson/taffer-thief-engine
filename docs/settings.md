@@ -43,7 +43,7 @@ The Mods tab lists the mods in the order of Extras > Mods, then plugins.
 
 ## Reading a setting in a game script
 
-A game script (Squirrel) can't ask the engine, but it can read the file. `user:` is the Saved Games folder:
+With Taffer's Engine 1.8.0, a game script (Squirrel) asks the engine: `TfEngine.Setting("<mod>.<key>")` gives the value (a declared setting's default until the player changes it) and `TfEngine.Set` changes one ([scripts.md](scripts.md), "Asking the engine"). For older engines, or to work without one, a script can read the file itself. `user:` is the Saved Games folder:
 
 ```squirrel
 // Taffer's Engine's settings of one mod, from tfengine.txt: { key = "value" } (the key in lower case, without "<mod>.";

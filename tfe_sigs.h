@@ -48,6 +48,10 @@ enum {
     TFE_SIG_RVA_HW2D_ITEM_CALL,
     TFE_SIG_RVA_OVL_COMPOSITE,
     TFE_SIG_RVA_MAP_CLAMP,
+    TFE_SIG_RVA_SQ_API_INIT,
+    TFE_SIG_RVA_SQ_REGSERVICE,
+    TFE_SIG_RVA_SQ_STRCREATE,
+    TFE_SIG_RVA_SQ_VM_PTR,
     TFE_SIG_COUNT
 };
 
@@ -98,6 +102,10 @@ static const SigDef g_tfeSigDefs[TFE_SIG_COUNT] = {
     { "RVA_HW2D_ITEM_CALL", 0, 0, 0, "E8 ?? ?? ?? ?? 49 8B 06 49 8B CE FF 50 58 FF C7", 0, 0, 0, 0, 0, 0, 0x347356u, 0, 0x347356u },
     { "RVA_OVL_COMPOSITE", 0, 0, 0, "48 8B C4 53 41 57 48 81 EC 98 00 00 00 80 79 29 00", 0, 0, 0, 0, 0, 0, 0x33AAB0u, 0, 0x33AAB0u },
     { "RVA_MAP_CLAMP", 0, 0, 0, "8B 0D ?? ?? ?? ?? 8B 05 ?? ?? ?? ?? 3B C8 7C 0F", 0, 0, 0, 0, 0, 0, 0x2B6490u, 0, 0x2B6490u },
+    { "RVA_SQ_API_INIT", 0, 0, 0, "40 53 56 57 48 83 EC 30 48 8B 3D ?? ?? ?? ?? 48 8D 15 ?? ?? ?? ??", 0, 0, 0, 0, 0, 0, 0x2DB3E0u, 0, 0x2DB3E0u },
+    { "RVA_SQ_REGSERVICE", 0, 0, 0, "48 89 5C 24 10 48 89 74 24 18 57 41 56 41 57 48 83 EC 20 4C 8B FA", 0, 0, 0, 0, 0, 0, 0x3294E0u, 0, 0x3294E0u },
+    { "RVA_SQ_STRCREATE", 0, 0, 0, "48 89 5C 24 10 48 89 6C 24 18 56 57 41 54 41 56 41 57 48 83 EC 20 41 8B F0", 0, 0, 0, 0, 0, 0, 0xA16A90u, 0, 0xA16A90u },
+    { "RVA_SQ_VM_PTR", 0, 1, 0, "48 83 3D ?? ?? ?? ?? 00 74 62 48 8B 05 ?? ?? ?? ??", 3, 8, 0, "48 8B 1D ?? ?? ?? ?? 48 8B CB C6 05 ?? ?? ?? ?? 00", 3, 7, 0x2C7DD8u, 0x2C7F66u, 0x157B7C0u },
 };
 
 static unsigned g_tfeSigRva[TFE_SIG_COUNT];
@@ -142,3 +150,7 @@ static unsigned g_tfeSigRva[TFE_SIG_COUNT];
 #define RVA_HW2D_ITEM_CALL (g_tfeSigRva[TFE_SIG_RVA_HW2D_ITEM_CALL])
 #define RVA_OVL_COMPOSITE (g_tfeSigRva[TFE_SIG_RVA_OVL_COMPOSITE])
 #define RVA_MAP_CLAMP (g_tfeSigRva[TFE_SIG_RVA_MAP_CLAMP])
+#define RVA_SQ_API_INIT (g_tfeSigRva[TFE_SIG_RVA_SQ_API_INIT])
+#define RVA_SQ_REGSERVICE (g_tfeSigRva[TFE_SIG_RVA_SQ_REGSERVICE])
+#define RVA_SQ_STRCREATE (g_tfeSigRva[TFE_SIG_RVA_SQ_STRCREATE])
+#define RVA_SQ_VM_PTR (g_tfeSigRva[TFE_SIG_RVA_SQ_VM_PTR])

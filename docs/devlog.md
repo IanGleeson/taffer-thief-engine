@@ -224,6 +224,38 @@ overlay items" (FEAT_OVL_ITEMS).
   names the feature.
 - Final pass (etest -Tag fin, the engine step: the Engine tab's "256 overlay items" row on; ovmany om3: 150 items); 0 ERROR.
 
+### The Squirrel bridge: TfEngine for mods' scripts (v72; 18 December 2026, still 1.8.0; branch squirrel-bridge)
+
+Mods' scripts couldn't call the engine: they read settings by parsing tfengine.txt and reached the DLL only one way, with
+Debug.Command. The older note (analysis/engine-plugins.md, section 7) had the script API as template-built with no flat
+table, so adding functions looked like a large RE job. It isn't: the templates only make the wrappers.
+- RE (current build): the API is a null-terminated table of services {name, methods} in .data (0xF35E00: Version, Engine,
+  Object ... Debug ... DarkOverlay ... Listener, 42), each methods table {name, SQFUNCTION}. RegisterService(vm, &entry)
+  (0x3294E0) makes root[name] a table of native closures (sq_newtable 0x9F91F0, sq_newclosure 0x9F9930,
+  sq_setnativeclosurename 0x9F9A60, sq_newslot 0x9FA7A0); the API's set-up (0x2DB3E0) registers the classes and then each
+  service; the VM's set-up (0x32C8C0: sq_open, the VM into 0x157B7C0, sqstd blob/io/math/string, error handler) tail-calls
+  it. Squirrel 3.1 is stock but built without _SQ64 (32-bit SQInteger and reference counts, float SQFloat), so the VM's
+  layout follows: stack v+0x30, top v+0x40, stack base v+0x44, root table v+0x50, last error v+0x60, shared state v+0xF0
+  (string table +0x28); a string's text +0x38, length +0x28. The game's own Squirrel debugger (sqdbg) registers its
+  functions the same way, a second example (its cvars: squirrel_debug, squirrel_debug_port, squirrel_debug_match_path).
+- Also found: the game's file() refuses exe/dll/so/osm/pif and opens for writing only under an sq_cache folder (the FM's,
+  else the working folder; 0x2C70A0). Not tested.
+- Probe first (scratchpad plugin tfsqprobe.dll and a test mod, user OK'd the run): every type in and out, errors caught by
+  the script, settings round trip, 2000 calls, two loads. The VM is made anew on every load (a new address), and the
+  table is registered each time; nothing is registered at the main menu (no VM there).
+- Built in: the set-up wrapped (HookWrap RVA_SQ_API_INIT, entry bytes checked), then RegisterService with {"TfEngine",
+  methods} after a layout check (shared state, string table, stack, the root table's type; the stack balanced after;
+  faults caught; any failure logged once and TfEngine left out). Functions: Version, SaveDir, Setting (engine.setting),
+  Set (engine.set: true, or the reason as a Squirrel error), Log ("script: <text>", one call site so the usual limit),
+  Call(name, ...) = tfe_call's dispatch with the arguments as text, so plugins' LuaFunctions reach scripts too. The menus'
+  Lua and the scripts share the dispatch behind a critical section (reentrant), and the scripts answer from their own
+  buffer: which thread scripts run on wasn't checked, so neither assumes the other's.
+- Sigs RVA_SQ_API_INIT, RVA_SQ_REGSERVICE, RVA_SQ_STRCREATE, RVA_SQ_VM_PTR (old-build addresses found by running
+  make_sigs.py from the current build to the old one); feature FEAT_SQUIRREL, engine.state feat.scripts, the Engine tab's
+  row "Engine calls from scripts". Docs: scripts.md ("Asking the engine: TfEngine"), settings.md, plugins.md, README,
+  tfe_api.h.
+- Checks: /W3 and /W4 clean; test_sigs: the current build all at their hints, the old build 0 wrong.
+
 ### 1.8.0 review fixes (18 December 2026)
 
 Subagent review of v70 / v71 (the clamp cave, quest.get, EmTemplate and the EmBodyAttrs refactor confirmed). Fixed:

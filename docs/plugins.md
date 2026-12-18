@@ -34,6 +34,8 @@ The code functions can be called from any thread. Every write pauses the game's 
 
 `api->LuaFunction(self, "greet", fn, user)` (interface 2, Taffer's Engine 1.3.0) adds a function the menus' Lua calls as `tfe_call("<plugin>.greet", ...)`. fn gets the arguments as text (numbers and booleans as text, nil as NULL). It writes its answer into `out` and returns 1, or returns 0 for nil. It runs on the game thread. That is how a plugin can show its state on a menu page, or take a choice from one.
 
+Mods' scripts reach the same functions with `TfEngine.Call("<plugin>.greet", ...)` (Taffer's Engine 1.8.0; [scripts.md](scripts.md)), with the arguments as text in the same way. A script waits for the answer, so keep the function quick.
+
 ## Commands, settings, logs
 
 - `AddKexCmds`: commands for the Kex console, the one the menus' Lua reaches with `kex.execute("name args")`. Read the arguments with `KexArgs`. `AddDarkCmds`: commands for Dark's console, which Squirrel scripts reach with `Debug.Command("name", "arg")`. Keep both arrays in memory for the whole session.

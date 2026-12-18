@@ -2,6 +2,36 @@
 
 Things about the game's Squirrel scripting that a mod's scripts (`sq_scripts/*.nut`) run into, and what Taffer's Engine changes. A mod should still work on a game without the engine, so each note says what to do in both cases.
 
+## Asking the engine: TfEngine
+
+Without the engine, a script can't reach it at all. It can send a Dark console command with `Debug.Command` (one way, no answer) and read files with `file()`, but it can't change a setting, write outside an `sq_cache` folder or write to the engine's log. With Taffer's Engine 1.8.0 (v72), scripts get a global table `TfEngine`, like the game's own `Quest` or `Debug`:
+
+| Function | What it gives |
+| --- | --- |
+| `TfEngine.Version()` | The engine's version, such as `"1.8.0"`. |
+| `TfEngine.Setting(key)` | A setting's value as text, such as `TfEngine.Setting("mymod.speed")`. A setting your mod declares in `tfengine/settings.json` gives its default until the player changes it ([settings.md](settings.md)). `null` when there is no such setting. |
+| `TfEngine.Set(key, value)` | Changes a setting and saves it to `tfengine.txt`, as the settings page does: `true`. A declared setting's value is checked first (in range, one of its choices); a value it refuses, or a key that isn't `<mod>.<key>` of a mod that is on, is an error that says why. The value can be text, a number or `true` / `false`. |
+| `TfEngine.SaveDir()` | The game's Saved Games folder, where `tfengine.txt` and the logs are. |
+| `TfEngine.Log(text)` | A line `script: <text>` in the engine's log (`tfengine_<number>.log` in Saved Games). After the first minute, at most 20 lines per 10 seconds get through. |
+| `TfEngine.Call(name, ...)` | Whatever the menus' `tfe_call(name, ...)` gives: `"engine.version"`, `"engine.setting"`, `"engine.set"`, `"quest.get"`, `"quest.list"`, `"shop.rows"`, and a plugin's `"<plugin>.<name>"` ([plugins.md](plugins.md)). The arguments go as text (numbers and `true` / `false` written out, `null` as nil); the answer is text, or `null` when there is none. |
+
+Numbers come back as text: `TfEngine.Setting("mymod.speed").tointeger()`. A wrong argument (a table where a key belongs, a missing value) is a normal Squirrel error, the same as with the game's own functions: it stops the function unless you catch it.
+
+The table is made again with each mission's scripts (every mission load and save load), before any script starts. A script run without the engine (or with an engine older than 1.8.0) finds no `TfEngine`, so check first and fall back:
+
+```squirrel
+function MySpeed()
+{
+    if ("TfEngine" in getroottable()) {
+        local v = TfEngine.Setting("mymod.speed");
+        return v == null ? 5 : v.tointeger();
+    }
+    return 5;   // or read user:tfengine.txt yourself (settings.md, "Reading a setting in a game script")
+}
+```
+
+The functions answer at once. After `Set`, the settings page and the mod's menu pages read the new value, and a plugin that owns the setting is told (`TFE_EV_SETTING`). Each `Set` writes `tfengine.txt` and a line in the engine's log, so call it when a value changes, not every frame. Setting an undeclared key to `""` takes it out of the file.
+
 ## Changing scripts from OnBeginScript
 
 When a script adds a metaproperty that carries scripts (`Object.AddMetaProperty`), or sets the `Scripts` property, the game starts the new scripts at once.
