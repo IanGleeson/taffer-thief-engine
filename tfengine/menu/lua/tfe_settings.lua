@@ -6,7 +6,8 @@ tfe.tab = tfe.tab or "shop"
 tfe.focus_key = nil
 tfe.shown = {}
 
-local TABS = { "shop", "engine" }
+local TABS = { "shop", "engine", "plugins" }
+local PLUGIN_ROWS = 9   -- rows that fit under the heading (708 dp)
 
 local TYPES = {
     arrows = "Arrows", throwables = "Bombs and Thrown Tools", potions = "Potions", tools = "Tools",
@@ -118,6 +119,30 @@ function tfe.render()
         elseif st.unsaved then
             help = "The last change counts until you quit, but it couldn't be saved to the settings file."
         end
+    elseif tfe.tab == "plugins" then
+        local list = st.plugins or {}
+        rows = '<tfe_sethead>Plugins (tfengine\\plugins in the game folder)</tfe_sethead>'
+        if #list == 0 then
+            rows = rows .. '<tfe_note>No plugins are installed. A plugin is a DLL written for Taffer\'s Engine, placed in the tfengine\\plugins folder in the game folder; the game loads it at its next start.</tfe_note>'
+        end
+        for i, p in ipairs(list) do
+            if i > PLUGIN_ROWS then break end
+            local name = (p.title ~= nil and p.title ~= "") and p.title or p.file
+            local value = p.on and ((p.version ~= nil and p.version ~= "") and p.version or "On") or "Off"
+            rows = rows .. row("plugin_" .. i, name, value, false)
+        end
+        local i = tonumber(string.match(tfe.focus_key or "", "^plugin_(%d+)$") or "")
+        local p = i and list[i]
+        if p ~= nil then
+            help = esc(p.file .. ".dll" .. (p.on and " is running." or " is loaded but chose not to run (see its log or the engine's log)."))
+        elseif #list > PLUGIN_ROWS then
+            help = esc((#list - PLUGIN_ROWS) .. " more plugins are loaded; the engine's log lists them all.")
+        else
+            help = ""
+        end
+        set_html(doc, "tfe_setrows", rows)
+        set_html(doc, "tfe_sethelp", help)
+        return
     else
         local f = st.feat or {}
         local function on(v) return v and "On" or "Off" end

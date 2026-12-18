@@ -51,6 +51,7 @@ tfe_tab:hover { color: var(--button-focus-color); }
 tfe_tab.on { color: var(--button-active-color); }
 tfe_tab.t1 { left: 213dp; width: 234dp; }
 tfe_tab.t2 { left: 461dp; width: 239dp; }
+tfe_tab.t3 { left: 713dp; width: 227dp; }
 
 tfe_ocontent {
     position: absolute;

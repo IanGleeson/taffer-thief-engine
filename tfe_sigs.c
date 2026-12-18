@@ -7,6 +7,7 @@
 // the value there is what is used. A game update that changes such a structure moves the value with it, or breaks the
 // pattern: then the entry is missing like an address, instead of the wrong field being read.
 // #included by tfe_core.c (tfe_sigs.h first); sigs/test_sigs.c includes it alone (it needs Log).
+#include "tfe_api.h"
 
 typedef struct { unsigned char b[128], m[128]; int n, q; } SigPat;   // m: 1 = fixed byte; q: anchor (2 fixed bytes)
 
@@ -69,13 +70,11 @@ static unsigned SigData(unsigned char *base, int kind, unsigned at, int dispOff,
 }
 
 
-// v53: one table of entries (the engine's, a plugin's / co-op's): its definitions, results and how a missing one is logged
-// and counted. missPre / missPost frame the log line; counts says whether a missing entry goes into the return value.
-typedef struct {
-    const char *what;   // the log's name for the table ("engine", "co-op")
-    const SigDef *defs; int count; unsigned *rva;
-    const char *(*missPre)(const char *name); const char *(*missPost)(const char *name); int (*counts)(const char *name);
-} SigTable;
+// v53: one table of entries (the engine's, a plugin's): its definitions, results and how a missing one is logged and
+// counted. v54: the type is tfe_api.h's TfeSigTable (plugins pass theirs through api->SigResolve); missPre / missPost /
+// counts may be NULL (nothing around the line; every entry counts).
+typedef TfeSigTable SigTable;
+static const char *SigNoText(const char *name) { (void)name; return ""; }
 
 // Resolves every entry of table t for module mod (0 exe, 1 miss05) loaded at base. Returns the number of counted entries
 // not found (each missing entry is 0; its user checks).
@@ -85,6 +84,8 @@ static int SigResolveTable(const SigTable *t, unsigned char *base, int mod)
     if (!SigText(base, &tva, &tsize)) { Log("sigs: no .text section"); return t->count; }
     unsigned isize = ((IMAGE_NT_HEADERS *)(base + ((IMAGE_DOS_HEADER *)base)->e_lfanew))->OptionalHeader.SizeOfImage;
     const int N = t->count;
+    const char *(*missPre)(const char *) = t->missPre ? t->missPre : SigNoText, *(*missPost)(const char *) = t->missPost ? t->missPost : SigNoText;
+    #define SIG_COUNTS(nm) (!t->counts || t->counts(nm))
     const SigDef *defs = t->defs;
     unsigned *rva = t->rva;
     SigPat (*pats)[2] = (SigPat (*)[2])calloc((size_t)N, sizeof *pats);
@@ -128,30 +129,30 @@ static int SigResolveTable(const SigTable *t, unsigned char *base, int mod)
             int key = p->b[p->q] | (p->b[p->q + 1] << 8);
             next[pend[j]] = heads[key]; heads[key] = (short)pend[j];
         }
-        unsigned char *t = base + tva;
+        unsigned char *code = base + tva;
         for (unsigned x = 0; x + 1 < tsize; x++) {
-            short e = heads[t[x] | (t[x + 1] << 8)];
+            short e = heads[code[x] | (code[x + 1] << 8)];
             for (; e >= 0; e = next[e]) {
                 SigPat *p = &pats[e / 2][e % 2];
                 if ((int)x < p->q || x - p->q + p->n > tsize) continue;
                 unsigned at = x - p->q;
-                if (SigMatch(t + at, p)) { found[e / 2][e % 2] = tva + at; count[e / 2][e % 2]++; }
+                if (SigMatch(code + at, p)) { found[e / 2][e % 2] = tva + at; count[e / 2][e % 2]++; }
             }
         }
     }
     for (int i = 0; i < N; i++) {
         const SigDef *d = &defs[i];
         if (d->mod != mod) continue;
-        if (count[i][0] != 1) { Log("%ssigs: %s: found %d times%s", t->missPre(d->name), d->name, count[i][0], t->missPost(d->name)); if (t->counts(d->name)) missing++; continue; }
+        if (count[i][0] != 1) { Log("%ssigs: %s: found %d times%s", missPre(d->name), d->name, count[i][0], missPost(d->name)); if (SIG_COUNTS(d->name)) missing++; continue; }
         unsigned v = d->kind == 0 ? found[i][0] + d->off : SigData(base, d->kind, found[i][0], d->dispOff, d->end, d->addend);
         if (d->kind == 3 ? (v == 0 || v >= 0x100000) : v >= isize) {   // v41: an offset is never 0 or negative here
-            Log("%ssigs: %s: %X is %s%s", t->missPre(d->name), d->name, v, d->kind == 3 ? "no plausible structure offset" : "outside the module", t->missPost(d->name));
-            if (t->counts(d->name)) missing++;
+            Log("%ssigs: %s: %X is %s%s", missPre(d->name), d->name, v, d->kind == 3 ? "no plausible structure offset" : "outside the module", missPost(d->name));
+            if (SIG_COUNTS(d->name)) missing++;
             continue;
         }
         if (d->pat2 && count[i][1] == 1) {   // a second reference, if it is still there, has to agree
             unsigned v2 = SigData(base, d->kind, found[i][1], d->dispOff2, d->end2, d->addend);
-            if (v2 != v) { Log("%ssigs: %s: references disagree (%X / %X)%s", t->missPre(d->name), d->name, v, v2, t->missPost(d->name)); if (t->counts(d->name)) missing++; continue; }
+            if (v2 != v) { Log("%ssigs: %s: references disagree (%X / %X)%s", missPre(d->name), d->name, v, v2, missPost(d->name)); if (SIG_COUNTS(d->name)) missing++; continue; }
         }
         rva[i] = v;
         if (v != d->hint) Log("sigs: %s %s %X (was %X in the checked build)", d->name, d->kind == 3 ? "is" : "at", v, d->hint);
@@ -159,6 +160,7 @@ static int SigResolveTable(const SigTable *t, unsigned char *base, int mod)
     Log("sigs: %s, module %d: %s, %d address(es) not found", t->what, mod,
         scanned ? "a hint missed - every pattern searched for" : "all at their hints", missing);
     free(pats); free(pend); free(found); free(count); free(parsed); free(next);
+    #undef SIG_COUNTS
     return missing;
 }
 

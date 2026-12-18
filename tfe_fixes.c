@@ -1,7 +1,6 @@
-// tfe_fixes.c: engine features on tfe_core.c that aren't co-op's (#included by dxgi_proxy.c after tfe_core.c).
-// Each one checks the addresses it needs (one not found switches that feature off, logged) and none depends on co-op
-// being on or on co-op's addresses being found:
-//  - the Mods page's pictures of mods in the mods folder (EngineFeatures: always, co-op on or off);
+// tfe_fixes.c: the engine's features on tfe_core.c (#included by tfe_main.c after tfe_core.c and tfe_plugins.c).
+// Each one checks the addresses it needs (one not found switches that feature off, logged):
+//  - the Mods page's pictures of mods in the mods folder (EngineFeatures: always);
 //  - the overlay destroy fix (v47, EngineFeatures: always): destroying one script overlay item no longer blanks another;
 //  - the shop icon fix (v48, EngineFeatures: always): rows scrolled in with the mouse wheel get their item pictures;
 //  - the shop sort (v49, EngineFeatures; setting shopSort): the shop's lists sorted by type;
@@ -53,8 +52,8 @@ static void LogSplit(unsigned char *img)
 // got the default picture. Two detours fix it: LoadTexture's entry notes the mod file name of a
 // "mod://kpf:/mods/<file>" address (for that thread), and the zip reader, given "<game>\.kpf" right after,
 // is pointed at <game>\mods\<file>.kpf when that file exists. Everything else passes through untouched.
-// This is installed even while the co-op mod is switched off (it only reads, and only for the Mods page), so
-// the picture is there before the mod is enabled; every mod in the mods folder with a modimage.png gets its own.
+// This is always installed (it only reads, and only for the Mods page), so a mod's picture is there before the mod
+// is enabled; every mod in the mods folder with a modimage.png gets its own.
 static const unsigned char ZIPLOAD_BYTES[5] = { 0x48, 0x89, 0x4C, 0x24, 0x08 };   // mov [rsp+8],rcx
 static const unsigned char LOADTEX_BYTES[5] = { 0x48, 0x89, 0x5C, 0x24, 0x08 };   // mov [rsp+8],rbx
 static CRITICAL_SECTION g_zipCs;
@@ -102,8 +101,8 @@ static void InstallModPictures(unsigned char *img)   // DllMain: no game threads
 {
     if (!RVA_ZIP_LOAD || !RVA_RML_LOADTEX) { Log("mods page: the picture code isn't where expected - the default pictures stay"); return; }   // v40: optional
     // the zip reader first: if only the note got in, nothing would read it
-    if (!EntryDetour(img + RVA_ZIP_LOAD, ZIPLOAD_BYTES, (void *)ZipPathFix, 0, 1, "mods page (zip reader)")) return;
-    if (EntryDetour(img + RVA_RML_LOADTEX, LOADTEX_BYTES, (void *)NoteModPicture, 2, 0, "mods page (texture loader)"))
+    if (!HookDetour(img + RVA_ZIP_LOAD, ZIPLOAD_BYTES, 5, (void *)ZipPathFix, 0, 1, "mods page (zip reader)")) return;
+    if (HookDetour(img + RVA_RML_LOADTEX, LOADTEX_BYTES, 5, (void *)NoteModPicture, 2, 0, "mods page (texture loader)"))
         { Log("mods page: pictures of mods in the mods folder enabled"); InterlockedOr(&g_tfeFeat, FEAT_PICTURES); }
 }
 
@@ -196,7 +195,7 @@ static void InstallShopIconFix(unsigned char *img)   // DllMain: no game threads
         Log("ERROR shop icons: the claim's slot search isn't the expected one - not fixed");
         return;
     }
-    if (EntryDetour(f, SHOPICON_BYTES, (void *)ShopIconClaim, 0, 0, "shop icons (claim)"))
+    if (HookDetour(f, SHOPICON_BYTES, 5, (void *)ShopIconClaim, 0, 0, "shop icons (claim)"))
         { Log("shop icons: rows scrolled in with the mouse wheel get their pictures"); InterlockedOr(&g_tfeFeat, FEAT_ICONS); }
 }
 
@@ -205,7 +204,7 @@ static void InstallShopIconFix(unsigned char *img)   // DllMain: no game threads
 // RVA_FN_LOADOUT_LIST(?, kind, container) whenever the shop opens or anything is bought, sold or cleared (co-op's shared
 // stock calls it too): it walks the container and appends one 0x58-byte row per item (RVA_FN_LOADOUT_ADD), in the
 // container system's order - no order at all to a player. The menu only reads a list on its next update (the append just
-// marks "storefront" / "cart" changed), so the builder is wrapped (CoreWrap) and each list is sorted right after it.
+// marks "storefront" / "cart" changed), so the builder is wrapped (HookWrap) and each list is sorted right after it.
 // Row: +0 list kind, +8 the name (MSVC std::string: text inline under 16 characters, size +0x18, capacity +0x20; not
 // self-referential, so rows move byte for byte), +0x28 a second string, +0x48 the item's object id, +0x4C / +0x50 numbers.
 // Order: by type - each row's family by archetype (Object.InheritsFrom through the object script service), the families
@@ -432,6 +431,7 @@ static void __cdecl ShopListWrap(void *a, int kind, int container)
     g_ssOrig(a, kind, container);
     if (g_ssOn) __try { ShopSort(kind); } __except (EXCEPTION_EXECUTE_HANDLER) { Log("ERROR shop sort: faulted - list %d left as built", kind); }
     if (g_emShopPage) __try { ShopTag(kind); } __except (EXCEPTION_EXECUTE_HANDLER) { Log("ERROR shop page: tagging faulted - list %d", kind); }
+    PluginFire(TFE_EV_SHOP_LIST, &kind);   // v54
 }
 // the order (setting shopOrder): named families first, in that order; the rest after, in the default order
 static void SsSetOrder(const char *list)
@@ -493,7 +493,7 @@ static void InstallShopSort(unsigned char *img)   // DllMain: no game threads ye
         if (!dup) g_ssItem[g_ssItems++] = SS_ITEMS[d];
     }
     if (own) Log("shop sort: %d items placed first by the setting shopItems", own);
-    if (CoreWrap(img + RVA_FN_LOADOUT_LIST, SS_LIST_BYTES, sizeof SS_LIST_BYTES, (void *)ShopListWrap, (void *volatile *)&g_ssOrig, "shop sort (list builder)"))
+    if (HookWrap(img + RVA_FN_LOADOUT_LIST, SS_LIST_BYTES, sizeof SS_LIST_BYTES, (void *)ShopListWrap, (void *volatile *)&g_ssOrig, "shop sort (list builder)"))
     {
         Log(g_ssOn ? "shop sort: the shop's lists are sorted by type (%d items in the order)" : "shop sort: the list builder is wrapped for the shop page's tags only (%d items)", g_ssItems);
         InterlockedOr(&g_tfeFeat, FEAT_LISTS);
@@ -512,12 +512,11 @@ static void InstallShopSort(unsigned char *img)   // DllMain: no game threads ye
 // while the mod is on in Extras > Mods: switched off, it isn't mounted and the game's own pages load (runs m1, m2).
 // Order: the kpf's file wins over co-op's local\ copy and over a campaign's own (as co-op's do over a campaign's). So the
 // kpf must never carry co-op's files: the hook passes them by (EmCoopFile), or the Co-op button would go.
-// Next in the chain: co-op's hook on the same slot when co-op put it in (MenuOpenHook, tfc_fmget.c, installed first),
-// else the game's Open.
+// Next in the chain: the game's Open (v54: a plugin's hook on the same slot, such as Taffer's Co-op's MenuOpenHook, goes in
+// after this one and runs first).
 #define EM_PREFIX "mods/tfengine/"
-EXTERN_C IMAGE_DOS_HEADER __ImageBase;   // this DLL
 typedef uintptr_t (*EmOpenFn)(void *self, const void *path);
-static EmOpenFn g_emNext;
+static EmOpenFn volatile g_emNext;
 static int g_emLogged;
 
 typedef struct { union { char buf[16]; const char *ptr; }; size_t size, cap; } EmStr;   // MSVC x64 std::string
@@ -542,7 +541,7 @@ static void SettingsPageStart(void);   // v52, below
 static uintptr_t EmOpenWrap(void *self, const void *str)   // game thread (RmlUi)
 {
     static int started;
-    if (!started) { started = 1; SettingsPageStart(); }   // v52: the console exists once menus load
+    if (!started) { started = 1; SettingsPageStart(); PluginsMenus(); }   // v52: the console exists once menus load; v54: the plugins' commands, TFE_EV_MENUS
     const char *p = NULL; size_t n = 0;
     __try {
         n = *(const size_t *)((const char *)str + 0x10);
@@ -573,24 +572,12 @@ static uintptr_t EmOpenWrap(void *self, const void *str)   // game thread (RmlUi
 static void InstallMenuFiles(unsigned char *img)   // DllMain: no game threads yet
 {
     if (!RVA_RMLFILE_VT) { Log("menu files: the RmlUi file interface wasn't found - the engine's menu pages are off"); return; }
-    void **slot = (void **)(img + RVA_RMLFILE_VT + 8);
-    void *fn = *slot;
-    IMAGE_NT_HEADERS *nt = (IMAGE_NT_HEADERS *)(img + ((IMAGE_DOS_HEADER *)img)->e_lfanew);
-    unsigned char *dll = (unsigned char *)&__ImageBase;
-    IMAGE_NT_HEADERS *dnt = (IMAGE_NT_HEADERS *)(dll + __ImageBase.e_lfanew);
-    int inExe = (unsigned char *)fn >= img && (unsigned char *)fn < img + nt->OptionalHeader.SizeOfImage;
-    int ours = (unsigned char *)fn >= dll && (unsigned char *)fn < dll + dnt->OptionalHeader.SizeOfImage;   // co-op's hook, already in
-    if (fn == (void *)EmOpenWrap) return;   // in already (it would call itself)
-    if (!inExe && !ours) { Log("ERROR menu files: the RmlUi file interface isn't as expected - the engine's menu pages are off"); return; }
-    DWORD old;
-    if (!VirtualProtect(slot, sizeof *slot, PAGE_READWRITE, &old)) { Log("ERROR menu files: the RmlUi file interface can't be changed (%lu)", GetLastError()); return; }
     if (g_gameDir[0]) {   // v52 (review): an older run's values must not stand in for this one's (the page reads this file)
         char st[MAX_PATH]; _snprintf_s(st, sizeof st, _TRUNCATE, "%s\\tfengine\\state.lua", g_gameDir); DeleteFileA(st);
     }
-    g_emNext = (EmOpenFn)fn;
-    *slot = (void *)EmOpenWrap;
-    VirtualProtect(slot, sizeof *slot, old, &old);
-    Log("menu files: menu/ files are read from tfengine.kpf first%s", inExe ? "" : " (then co-op's hook)");
+    // v54: a shared slot (HookSlot): a plugin's hook on it (Taffer's Co-op's) goes in later and calls this one next
+    if (!HookSlot((void **)(img + RVA_RMLFILE_VT + 8), (void *)EmOpenWrap, (void *volatile *)&g_emNext, "menu files (RmlUi Open)")) return;
+    Log("menu files: menu/ files are read from tfengine.kpf first");
     InterlockedOr(&g_tfeFeat, FEAT_MENU);
 }
 
@@ -627,15 +614,24 @@ static void SettingsStateWrite(void)
     else strcpy_s(file, sizeof file, "(the Saved Games folder wasn't found)");
     TsLuaStr(fileQ, sizeof fileQ, file);
     long f = g_tfeFeat;
-    char body[4096];
+    char plug[PLUGIN_MAX * 260]; size_t po = 0;   // v54: { file, title, version, on } per plugin
+    plug[0] = 0;
+    for (int i = 0; i < g_plugins; i++) {
+        char fq[80], tq[100], vq[48];
+        TsLuaStr(fq, sizeof fq, g_plugin[i].name); TsLuaStr(tq, sizeof tq, g_plugin[i].title); TsLuaStr(vq, sizeof vq, g_plugin[i].version);
+        int k = _snprintf_s(plug + po, sizeof plug - po, _TRUNCATE, "%s{ file = %s, title = %s, version = %s, on = %s }", i ? ", " : "", fq, tq, vq, g_plugin[i].in ? "true" : "false");
+        if (k < 0) { plug[po] = 0; break; }   // (review) _TRUNCATE leaves a cut entry: drop it
+        po += (size_t)k;
+    }
+    char body[PLUGIN_MAX * 260 + 4096];
     int n = _snprintf_s(body, sizeof body, _TRUNCATE,
         "-- written by Taffer's Engine (dxgi.dll) for its settings page; the settings themselves are in tfengine.txt\r\n"
         "tfengine = { version = \"%s\", file = %s,\r\n"
         "  shopSort = %d, shopOrder = %s, shopBoxes = %d, shopRibbon = %d, shopItems = %s,\r\n"
-        "  unsaved = %s,\r\n"
+        "  unsaved = %s, plugins = { %s },\r\n"
         "  feat = { pictures = %s, overlay = %s, icons = %s, lists = %s, menu = %s, cmds = %s } }\r\n",
         TFE_VERSION, fileQ, EngineSettingInt("shopSort", 1) ? 1 : 0, ord, g_stBoxes ? 1 : 0, g_stRibbon ? 1 : 0, itemsQ,
-        g_tsUnsaved ? "true" : "false",
+        g_tsUnsaved ? "true" : "false", plug,
         (f & FEAT_PICTURES) ? "true" : "false", (f & FEAT_OVERLAY) ? "true" : "false", (f & FEAT_ICONS) ? "true" : "false",
         (f & FEAT_LISTS) ? "true" : "false", (f & FEAT_MENU) ? "true" : "false", (f & FEAT_CMDS) ? "true" : "false");
     if (n < 0) return;
@@ -696,12 +692,13 @@ static void SettingsPageStart(void)   // game thread: the menu hook's first file
     SettingsStateWrite();
 }
 
-// DllMain, after co-op's start-up (if co-op is on): the features every player gets. No game threads yet.
+// DllMain: the engine's features, before any plugin (a plugin hooking the same place goes in after them). No game threads yet.
 static void EngineFeatures(void)
 {
-    unsigned char *img = (unsigned char *)GetModuleHandleW(NULL);
+    unsigned char *img = g_exe;
     InitializeCriticalSection(&g_zipCs);
-    EngineSigsExe();   // the engine's addresses, if co-op's start-up didn't resolve them first (each feature checks its own)
+    LogSplit(img);     // test runs: each copy's own engine log
+    EngineSigsExe();   // the engine's addresses (each feature checks its own)
     if (g_gameDir[0]) InstallModPictures(img);
     InstallOverlayDestroyFix(img);   // v47
     InstallShopIconFix(img);         // v48

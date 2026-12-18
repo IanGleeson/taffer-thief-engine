@@ -1,4 +1,4 @@
-TAFFER'S ENGINE  1.0.0
+TAFFER'S ENGINE  1.1.0
 ======================
 
 WHAT IT DOES
@@ -22,6 +22,8 @@ WHAT IT DOES
               change the next time it opens.
     Engine  - what dxgi.dll does in this game: each of its fixes, on or
               off, and where the settings file is.
+    Plugins - the plugins dxgi.dll loaded (see PLUGINS below), with their
+              versions.
 
   dxgi.dll's other fixes work without this mod: Extras > Mods shows each
   mod's picture, a mod's HUD icon no longer blanks another's picture when it
@@ -30,7 +32,7 @@ WHAT IT DOES
   first offers each item.
 
 KNOWN LIMITATIONS
-  - Needs the dxgi.dll from Taffer's Engine 1.0.0 or later in the game
+  - Needs the dxgi.dll from Taffer's Engine 1.1.0 or later in the game
     folder (Taffer's Co-op's download includes it). Without it the shop and
     the Extras page are the game's own.
   - This mod's shop and Extras pages replace the game's. A fan mission's
@@ -52,15 +54,25 @@ SETTINGS
   dxgi.dll also keeps a copy of the settings for the settings page in the
   game folder, in tfengine\state.lua; it writes it again at every start.
 
+PLUGINS
+  dxgi.dll loads plugins: DLLs written for Taffer's Engine, in the folder
+  tfengine\plugins in the game folder (Taffer's Co-op is one,
+  tfcoop.dll). They load when the game starts, before the game's own code
+  runs, in file name order. A DLL in that folder that isn't a plugin is
+  left alone. A plugin is a program with the same rights as the game:
+  install only plugins from people you trust. To remove one, delete its
+  DLL. For modders: tfe_api.h and docs/plugins.md in the engine's
+  repository (taffer-thief-engine on GitHub) describe the interface, and
+  examples/hello is a small working plugin.
+
 INSTALLING
   Put tfengine.kpf in the game's "mods" folder, open Extras > Mods, select
   TFENGINE under Available Mods, click Add, then Apply.
 
-Problems? dxgi.dll's log is in
+Problems? dxgi.dll's log is tfengine_<number>.log in
   %USERPROFILE%\Saved Games\Nightdive Studios\Thief Remastered\
-  (one per game start): tfengine_<number>.log from the Taffer's Engine
-  download, tfcoop_<number>.log from Taffer's Co-op's (which writes it with
-  co-op off only when a file called tfcoop_debug.txt is in that folder).
-  Its lines start with "menu files", "shop" and "settings page".
+  (one per game start). Its lines start with "menu files", "shop",
+  "settings page" and "plugins". A plugin may write a log of its own
+  there (Taffer's Co-op: tfcoop_<number>.log).
 
-by Taffer - version 1.0.0
+by Taffer - version 1.1.0

@@ -6,3 +6,4 @@ dxgi.dll
 dist/
 sigs/*.exe
 __pycache__/
+examples/**/*.dll

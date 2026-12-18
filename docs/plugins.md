@@ -1,0 +1,43 @@
+# Writing a plugin for Taffer's Engine
+
+Only one `dxgi.dll` fits in the game folder. Taffer's Engine is one, so a native mod built on it doesn't ship its own: it's a plugin, a 64-bit DLL that the engine loads. Several plugins work side by side, and they can hook the same game functions as the engine and as each other. [Taffer's Co-op](https://github.com/IanGleeson/taffer-thief-coop) is one (`tfcoop.dll`).
+
+The interface is [tfe_api.h](../tfe_api.h); every function is described there. [examples/hello/hello.c](../examples/hello/hello.c) is a complete plugin: a setting, a console command for the menus and one for scripts, two events, and a hook on a function the engine hooks too.
+
+## The basics
+
+- A plugin goes in `<game>\tfengine\plugins\` and exports `TFE_PLUGIN_EXPORT int TfePluginLoad(const TfeApi *api, TfePlugin *self)` (the macro also covers C++). Build it with `cl /LD /I <engine repo> yourplugin.c`; it needs nothing from the engine at link time.
+- The engine calls `TfePluginLoad` once, on the game's main thread, before any of the game's own code runs. Plugins load in file name order. A DLL in the folder without that export is never loaded (the engine reads its export table from the file first).
+- Check `api->version >= TFE_API_VERSION` first and return 0 if it's older, before changing anything. The interface only grows: a plugin built against version 1 works with every later engine. A field added later is there when `TFE_API_HAS(api, field)` says so.
+- Keep `self` and pass it back. The engine records your log lines, code changes, commands and settings under your plugin's name (the DLL's name without `.dll`).
+- Return 1 when your plugin is in and 0 when it chose to stay out (Taffer's Co-op stays out while its mod is off in Extras > Mods). The DLL stays loaded either way.
+- `api->SetInfo(self, "Title", "1.0.0")` names your plugin on the settings page's Plugins tab and in the engine's log.
+
+## When to do what
+
+| When | What works |
+|---|---|
+| In `TfePluginLoad` | Code changes (no other thread runs game code yet, so this is the place for patches that must be in before the game starts), addresses, settings, logging, registering commands and events. The game hasn't set itself up yet: don't call its functions or read its data. |
+| `TFE_EV_LOADED` | Every plugin is in, and the game's own code starts next. Start your own threads here, not in `TfePluginLoad`: a thread of yours running while later plugins patch could meet a half-written instruction. |
+| `TFE_EV_MENUS` and after (main thread) | Everything: services, quest values, console commands (commands registered earlier are added here). |
+| `TFE_EV_SHOP_LIST` | One of the shop's three lists was just built and sorted (`*(int *)data`: 0 starting gear, 1 cart, 2 wares). |
+
+The code functions can be called from any thread. Every write pauses the game's other threads, except during `TfePluginLoad`. Between `CaveOpen` and `CaveClose`, write into the room and call nothing of the engine's but `WriteCode` and `WriteJump`.
+
+## Changing the game's code
+
+- **Addresses:** find them by byte pattern, as the engine does. `sigs/make_sigs.py --list yours.txt --out your_sigs.h --prefix YOUR_SIG` writes a table, and `api->SigResolve(self, &table, api->exe, 0)` fills it at start-up. A game update that moves an entry gives 0 there: switch that feature off and log it. `api->EngineAddr("RVA_...")` gives you one of the engine's own entries (see `sigs/tfe_sigs.txt`).
+- **Hooks that share:** `Detour` puts a call at a function's entry, `Wrap` replaces the whole function (calling `*next` runs what was there before), and `HookSlot` replaces a function pointer such as a vtable slot. Any number of plugins can do this to the same function: the last one in runs first, and each reaches the next. Pass the function's first bytes as `orig` (whole instructions, none RIP-relative). The engine checks them before it changes anything.
+- **Raw changes:** `WriteCode`, `WriteJump`, and `CaveOpen` / `CaveClose` for code of your own near the game's. The engine refuses a raw write into bytes that another plugin, or the engine, changed, and logs who changed them. Two patches on the same instructions would break each other. If you need to change code that someone else hooks, hook it with the shared functions instead.
+
+## Commands, settings, logs
+
+- `AddKexCmds`: commands for the Kex console, the one the menus' Lua reaches with `kex.execute("name args")`. Read the arguments with `KexArgs`. `AddDarkCmds`: commands for Dark's console, which Squirrel scripts reach with `Debug.Command("name", "arg")`. Keep both arrays in memory for the whole session.
+- Settings are lines `<plugin>.<key>=<value>` in `tfengine.txt` in the game's Saved Games folder: `Setting`, `SettingInt` and `SettingPut`.
+- `api->Log(self, __FILE__, __LINE__, fmt, ...)` writes to the engine's log (`tfengine_<pid>.log`), each line starting with `[plugin]`. `api->LogFile(self, "name", verbose)` gives you a file of your own instead (`name_<pid>.log`, the newest five kept). Outside test runs one call site writes at most 20 lines per 10 seconds. Pass `NULL, 0` as the site for lines that must never be dropped.
+
+## Sharing it
+
+- A plugin is native code running with the game's rights. Say so in your mod's description, and publish its source if you can. The engine's README tells players to install only plugins from people they trust.
+- Extras > Mods and the Workshop handle kpf files, not DLLs. Ship the DLL in a zip that unpacks into the game folder, next to your kpf if you have one. Taffer's Co-op's downloads from a host never include DLLs.
+- Taffer's Co-op's source shows a large plugin. `tfc_engine.c` maps its older function names onto the interface.

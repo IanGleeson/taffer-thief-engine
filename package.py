@@ -38,6 +38,13 @@ def main():
     dll = os.path.join(HERE, 'dxgi.dll')
     if not os.path.exists(dll):
         sys.exit('dxgi.dll missing: build it first (README.md, Building)')
+    import re   # v54: the version dxgi.dll reports (TFE_VERSION) has to be modinfo.json's
+    m = re.search(r'#define TFE_VERSION "([^"]+)"', open(os.path.join(HERE, 'tfe_core.c'), encoding='utf-8').read())
+    if not m or m.group(1) != info['version']:
+        sys.exit(f"tfe_core.c TFE_VERSION {m.group(1) if m else '?'} != modinfo.json {info['version']}")
+    newest = max(os.path.getmtime(os.path.join(HERE, f)) for f in os.listdir(HERE) if f.startswith('tfe_') and f[-2:] in ('.c', '.h'))
+    if os.path.getmtime(dll) < newest:
+        sys.exit('dxgi.dll is older than the sources: build it again')
     out_dir = os.path.join(HERE, 'dist')
     os.makedirs(out_dir, exist_ok=True)
     out = os.path.join(out_dir, f"tfengine-{info['version']}.zip")

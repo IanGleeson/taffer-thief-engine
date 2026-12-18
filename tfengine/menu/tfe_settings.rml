@@ -19,6 +19,7 @@
                 <kex_cicon class="left" value="kscan_pageup"/>
                 <tfe_tab id="tfe_tab_shop" class="t1" onclick="tfe.set_tab('shop')">Shop</tfe_tab>
                 <tfe_tab id="tfe_tab_engine" class="t2" onclick="tfe.set_tab('engine')">Engine</tfe_tab>
+                <tfe_tab id="tfe_tab_plugins" class="t3" onclick="tfe.set_tab('plugins')">Plugins</tfe_tab>
                 <kex_cicon class="right" oumm="hide" value="ijsb_bumper_right"/>
                 <kex_cicon class="right" value="kscan_pagedown"/>
                 <tfe_ocontent>

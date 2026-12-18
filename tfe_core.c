@@ -1,19 +1,23 @@
-// tfe_core.c: the engine layer under Taffer's Co-op (#included by dxgi_proxy.c ahead of the co-op code).
+// tfe_core.c: the engine layer of Taffer's Engine (#included by tfe_main.c, the dxgi.dll).
 //
-// What any feature that changes the game's code needs, with nothing of co-op in it:
+// What any feature that changes the game's code needs, the engine's own (tfe_fixes.c) and the plugins' (tfe_plugins.c,
+// the interface in tfe_api.h):
 //  - dxgi.dll's exports, forwarded to the system's dxgi.dll (FWD);
-//  - the log (Log / LogNet; tfcoop_<pid>.log in Saved Games, the name the test harness reads), the Saved Games folder
-//    (SaveDir), flag files there (FlagFile), the game folder (g_gameDir) and image (g_exe);
+//  - the logs (Log: tfengine_<pid>.log in Saved Games; a plugin's lines go there, or to a log of its own), the Saved
+//    Games folder (SaveDir), flag files there (FlagFile), the game folder (g_gameDir) and image (g_exe);
 //  - game addresses by byte pattern (tfe_sigs.c: the resolver, the engine's table, EngineSigsExe): each user checks the
 //    entries it needs itself;
-//  - code changes: WriteCode / WriteJump (every other thread paused), shared code caves, PatchVerified / EarlyPatch
-//    (the original bytes checked first), EntryDetour (a call at a function's entry, or a gate in front of it);
+//  - code changes: WriteCode / WriteJump (every other thread paused; v54: each change recorded under its owner, and a
+//    write into bytes another owner changed refused), shared code caves, hooks any number of owners can share
+//    (HookDetour: a call at a function's entry; HookWrap: the whole function, the original still callable; HookSlot: a
+//    function pointer), DetourBuild (a call-out alone, for code that comes and goes);
 //  - the game's services (ServiceIface; QuestIface and the Quest* calls) and console commands for scripts and the
 //    menu (CoreAddDarkCmds / CoreDarkCmdFind: Dark's commands, Debug.Command; CoreAddKexCmds / KexArgs: the Kex
 //    console, kex.execute in the menu's Lua);
-//  - CoreWrap (v49: a whole function wrapped, the original still callable) and the engine's settings file (tfengine.txt).
-// Engine features built on it: tfe_fixes.c. Co-op (dxgi_proxy.c and the tfc_*.c files) uses both.
-// v46 (16 December 2026): split out of dxgi_proxy.c, the code moved as it was; the command helpers are new.
+//  - the engine's settings file (tfengine.txt).
+// v46 (16 December 2026): split out of Taffer's Co-op's dxgi_proxy.c. v54: Taffer's Co-op is a plugin (tfcoop.dll).
+
+#include "tfe_api.h"
 
 #pragma comment(lib, "advapi32.lib")   // v53: SaveDir reads the Saved Games folder from the registry (the engine-only build links it too)
 #define FWD(name) __pragma(comment(linker, "/export:" #name "=C:\\Windows\\System32\\dxgi." #name))
@@ -38,58 +42,85 @@ FWD(PIXGetCaptureState)
 FWD(SetAppCompatStringPointer)
 FWD(UpdateHMDEmulationStatus)
 
-static FILE *g_log;
+// The plugin's record (tfe_api.h: TfePlugin). The engine has one of its own, the owner of its code changes.
+typedef struct TfeLog TfeLog;
+struct TfePlugin {
+    char name[64];              // the DLL's file name without .dll ("tfcoop"); "engine" for the engine
+    char title[80], version[32];   // SetInfo
+    HMODULE mod;
+    TfeLog *log;                // its own log (LogFile), NULL: the engine's
+    int in;                     // TfePluginLoad returned 1
+};
+static TfePlugin g_engineSelf = { "engine" };
+// v54: the plugin whose call into the engine is running on this thread (NULL: the engine's own work). The engine's lines
+// during the call go to that plugin's log, and code it changes is recorded as its.
+static __declspec(thread) TfePlugin *t_plugin;
 
-static int g_verbose;   // v9: periodic diagnostics in the log (test runs: -multiplayer or tfcoop_debug.txt)
+static int g_verbose;   // v9: diagnostics in the engine's log (tfengine_debug.txt)
 
 // v19: one write per line under a lock (lines from several threads no longer interleave), the file stops at
 // 32 MB, and outside test runs one call site logs at most 20 lines per 10 s (per-frame callers can't
 // flood it). Test runs keep every line: the harness reads them.
-// v40: the budget is per call site (file + line), not per format string: every Log("%s", ...) shared one budget,
-// and net-state lines were dropped with the rest. LogNet lines (state changes) are never limited.
+// v40: the budget is per call site (file + line), not per format string. Lines without a site (file NULL) are never
+// limited. v54: one TfeLog per file (the engine's, and each plugin's own).
 #define LOG_CAP_BYTES (32ull << 20)
 #define LOG_SITES 512
-static SRWLOCK g_logLock = SRWLOCK_INIT;
-static unsigned long long g_logBytes;
-static int g_logFull;
-static ULONGLONG g_logStart;   // the first minute (start-up: many hook lines) is never limited
-static struct { const char *file; int line; ULONGLONG since; unsigned n, dropped; } g_logRate[LOG_SITES];
+struct TfeLog {
+    FILE *f;
+    int verbose;                // no limit per call site
+    unsigned long long bytes;
+    int full;
+    ULONGLONG start;            // the first minute (start-up: many hook lines) is never limited
+    SRWLOCK lock;
+    struct { const char *file; int line; ULONGLONG since; unsigned n, dropped; } rate[LOG_SITES];
+};
+static TfeLog g_engLog = { NULL, 0, 0, 0, 0, SRWLOCK_INIT };
+static void LogV(TfeLog *lg, const char *prefix, const char *file, int lineNo, const char *fmt, va_list ap)
+{
+    if (!lg || !lg->f) return;
+    char line[4096]; SYSTEMTIME t; GetLocalTime(&t);
+    int o = _snprintf_s(line, sizeof line, _TRUNCATE, "%02d:%02d:%02d.%03d ", t.wHour, t.wMinute, t.wSecond, t.wMilliseconds);
+    if (o < 0) o = 0;
+    AcquireSRWLockExclusive(&lg->lock);
+    if (file && !lg->verbose && GetTickCount64() - lg->start > 60000) {
+        ULONGLONG now = GetTickCount64();
+        unsigned h = (unsigned)((((ULONG_PTR)file >> 3) * 31u + (unsigned)lineNo) % LOG_SITES);
+        for (int i = 0; i < 8; i++, h = (h + 1) % LOG_SITES) {
+            if (lg->rate[h].file && (lg->rate[h].file != file || lg->rate[h].line != lineNo)) continue;
+            if (!lg->rate[h].file) { lg->rate[h].file = file; lg->rate[h].line = lineNo; lg->rate[h].since = now; }
+            if (now - lg->rate[h].since > 10000) {
+                if (lg->rate[h].dropped) {
+                    int k = _snprintf_s(line + o, sizeof line - o, _TRUNCATE, "(%u more lines like the next were skipped) ", lg->rate[h].dropped);
+                    if (k > 0) o += k;
+                }
+                lg->rate[h].since = now; lg->rate[h].n = 0; lg->rate[h].dropped = 0;
+            }
+            if (++lg->rate[h].n > 20) { lg->rate[h].dropped++; ReleaseSRWLockExclusive(&lg->lock); return; }
+            break;
+        }
+    }
+    if (prefix) { int k = _snprintf_s(line + o, sizeof line - o, _TRUNCATE, "[%s] ", prefix); if (k > 0) o += k; }
+    _vsnprintf_s(line + o, sizeof line - o - 1, _TRUNCATE, fmt, ap);
+    size_t len = strlen(line);
+    line[len++] = '\n'; line[len] = 0;
+    if (lg->bytes + len > LOG_CAP_BYTES) {
+        if (!lg->full) { lg->full = 1; fputs("log full (32 MB) - nothing more is written\n", lg->f); fflush(lg->f); }
+    } else {
+        fwrite(line, 1, len, lg->f); fflush(lg->f);
+        lg->bytes += len;
+    }
+    ReleaseSRWLockExclusive(&lg->lock);
+}
+// the engine's lines: to the log of the plugin whose call is running (t_plugin), else the engine's
 #define Log(...) LogAt(__FILE__, __LINE__, __VA_ARGS__)
 #define LogNet(...) LogAt(NULL, 0, __VA_ARGS__)
 static void LogAt(const char *file, int lineNo, const char *fmt, ...)
 {
-    if (!g_log) return;
-    char line[4096]; SYSTEMTIME t; GetLocalTime(&t);
-    int o = _snprintf_s(line, sizeof line, _TRUNCATE, "%02d:%02d:%02d.%03d ", t.wHour, t.wMinute, t.wSecond, t.wMilliseconds);
-    if (o < 0) o = 0;
-    AcquireSRWLockExclusive(&g_logLock);
-    if (file && !g_verbose && GetTickCount64() - g_logStart > 60000) {
-        ULONGLONG now = GetTickCount64();
-        unsigned h = (unsigned)((((ULONG_PTR)file >> 3) * 31u + (unsigned)lineNo) % LOG_SITES);
-        for (int i = 0; i < 8; i++, h = (h + 1) % LOG_SITES) {
-            if (g_logRate[h].file && (g_logRate[h].file != file || g_logRate[h].line != lineNo)) continue;
-            if (!g_logRate[h].file) { g_logRate[h].file = file; g_logRate[h].line = lineNo; g_logRate[h].since = now; }
-            if (now - g_logRate[h].since > 10000) {
-                if (g_logRate[h].dropped) {
-                    int k = _snprintf_s(line + o, sizeof line - o, _TRUNCATE, "(%u more lines like the next were skipped) ", g_logRate[h].dropped);
-                    if (k > 0) o += k;
-                }
-                g_logRate[h].since = now; g_logRate[h].n = 0; g_logRate[h].dropped = 0;
-            }
-            if (++g_logRate[h].n > 20) { g_logRate[h].dropped++; ReleaseSRWLockExclusive(&g_logLock); return; }
-            break;
-        }
-    }
-    va_list ap; va_start(ap, fmt); _vsnprintf_s(line + o, sizeof line - o - 1, _TRUNCATE, fmt, ap); va_end(ap);
-    size_t len = strlen(line);
-    line[len++] = '\n'; line[len] = 0;
-    if (g_logBytes + len > LOG_CAP_BYTES) {
-        if (!g_logFull) { g_logFull = 1; fputs("log full (32 MB) - nothing more is written\n", g_log); fflush(g_log); }
-    } else {
-        fwrite(line, 1, len, g_log); fflush(g_log);
-        g_logBytes += len;
-    }
-    ReleaseSRWLockExclusive(&g_logLock);
+    TfePlugin *p = t_plugin;
+    va_list ap; va_start(ap, fmt);
+    if (p && p->log) LogV(p->log, NULL, file, lineNo, fmt, ap);
+    else LogV(&g_engLog, p ? p->name : NULL, file, lineNo, fmt, ap);
+    va_end(ap);
 }
 
 // v21: the game's Saved Games folder. Windows lets the user move Saved Games (another drive, OneDrive), and the
@@ -97,8 +128,8 @@ static void LogAt(const char *file, int lineNo, const char *fmt, ...)
 // and co-op stayed off without a word. The folder comes from the shell's own setting (User Shell Folders,
 // expanded); registry only, because this runs inside DllMain.
 static char g_saveDir[MAX_PATH];   // ...\Nightdive Studios\Thief Remastered
-// v40: the proxy's paths come from ANSI APIs; a character outside the system code page (a user name in another
-// script) comes back as '?', which no Windows file name can hold. Noted here, said in the log and on the Co-op page.
+// v40: the paths come from ANSI APIs; a character outside the system code page (a user name in another script) comes
+// back as '?', which no Windows file name can hold. Noted here, said in the log (plugins: api->flags).
 static int g_pathLossy;
 static void PathCheck(const char *p) { if (strchr(p, '?')) g_pathLossy = 1; }
 static const char *SaveDir(void)
@@ -116,31 +147,32 @@ static const char *SaveDir(void)
     return g_saveDir;
 }
 
-#ifndef TFE_LOG_NAME
-#define TFE_LOG_NAME "tfcoop"   // v53: the log's name, <name>_<process id>.log; the engine-only build (tfe_main.c) sets "tfengine"
-#endif
-static void OpenLog(void)
+// Opens Saved Games\...\<name>_<process id>.log for lg (a new file each start) and removes that name's logs older than
+// three days, keeping the newest few (v9, v23). v54: any name (the engine's tfengine, a plugin's own). 1 = open.
+#define LOG_KEEP 5
+static int OpenLogFile(TfeLog *lg, const char *name)
 {
     const char *dir = SaveDir();
     char path[MAX_PATH];
-    if (!dir[0]) return;
-    _snprintf_s(path, sizeof path, _TRUNCATE, "%s\\" TFE_LOG_NAME "_%lu.log", dir, GetCurrentProcessId());
-    g_log = _fsopen(path, "w", _SH_DENYNO);   // readable while the game runs
-    g_logStart = GetTickCount64();
-    // v9: one log per game start; remove this proxy's logs older than three days.
-    // v23: and keep only the newest few, so a day of many starts doesn't pile them up.
-    #define LOG_KEEP 5
+    if (!dir[0] || lg->f) return lg->f != NULL;
+    _snprintf_s(path, sizeof path, _TRUNCATE, "%s\\%s_%lu.log", dir, name, GetCurrentProcessId());
+    lg->f = _fsopen(path, "w", _SH_DENYNO);   // readable while the game runs
+    lg->start = GetTickCount64();
     char pat[MAX_PATH]; WIN32_FIND_DATAA fd;
-    char mine[64]; _snprintf_s(mine, sizeof mine, _TRUNCATE, TFE_LOG_NAME "_%lu.log", GetCurrentProcessId());
+    char mine[96]; _snprintf_s(mine, sizeof mine, _TRUNCATE, "%s_%lu.log", name, GetCurrentProcessId());
     struct { ULONGLONG t; char name[MAX_PATH]; } keep[LOG_KEEP - 1];   // the newest others, newest first
     int kept = 0;
-    _snprintf_s(pat, sizeof pat, _TRUNCATE, "%s\\" TFE_LOG_NAME "_*.log", dir);
+    _snprintf_s(pat, sizeof pat, _TRUNCATE, "%s\\%s_*.log", dir, name);
     HANDLE h = FindFirstFileA(pat, &fd);
     if (h != INVALID_HANDLE_VALUE) {
         FILETIME now; GetSystemTimeAsFileTime(&now);
         ULONGLONG n = ((ULONGLONG)now.dwHighDateTime << 32) | now.dwLowDateTime;
+        size_t nl = strlen(name);
         do {
             if (!_stricmp(fd.cFileName, mine)) continue;
+            // <name>_<digits>.log only: "tfengine_*" must not take another name that starts the same way
+            const char *d = fd.cFileName + nl + 1; while (*d >= '0' && *d <= '9') d++;
+            if (d == fd.cFileName + nl + 1 || _stricmp(d, ".log") != 0) continue;
             ULONGLONG t = ((ULONGLONG)fd.ftLastWriteTime.dwHighDateTime << 32) | fd.ftLastWriteTime.dwLowDateTime;
             char drop[MAX_PATH] = "";
             if (n > t && n - t > 3ull * 24 * 3600 * 10000000) {
@@ -165,7 +197,9 @@ static void OpenLog(void)
         } while (FindNextFileA(h, &fd));
         FindClose(h);
     }
+    return lg->f != NULL;
 }
+static void OpenLog(void) { OpenLogFile(&g_engLog, "tfengine"); }
 
 // the exe's image (EngineInit). Co-op has its own g_img, set only once co-op's addresses checked out: co-op code
 // tests it before touching game memory, so the engine layer never sets that one.
@@ -314,17 +348,51 @@ static int SuspendOthers(HANDLE *hs, int max, unsigned char *lo, unsigned char *
 // v40: the one way code (or a vtable) is changed: every other thread paused (none inside the bytes), the protection
 // checked and put back, the threads resumed whatever happened. 1 = written. Was copied about nine times, and none
 // checked VirtualProtect (a failure faulted with every other thread suspended).
-// v41: set while DllMain's attach runs: the exe hasn't reached its entry point, so no other thread can be inside
-// game code and the pause is skipped (each thread snapshot cost ~45 ms: ~1.3 s of start-up for ~30 patches)
+// v41: set while the exe hasn't reached its own code (DllMain's attach; v54: until the plugins have loaded, see
+// tfe_plugins.c): no other thread can be inside game code, so the pause is skipped (each thread snapshot cost ~45 ms).
 static volatile LONG g_loaderPhase;
-// v41 (review): one writer at a time. The game thread (QuestSendHookInstall, M05Watch) and the Worker both patch;
-// two pausing each other at once would leave both suspended. Initialised first thing in DllMain.
+// v41 (review): one writer at a time: two threads pausing each other at once would leave both suspended. Initialised
+// first thing in DllMain. v54: it also guards the owner records and the hook sites below (it is re-entrant).
 static CRITICAL_SECTION g_codeCs;
+
+// v54: who changed which bytes. Every write is recorded under its owner (the plugin whose call is running, else the
+// engine); a write into bytes another owner changed is refused, unless it comes from the shared hooks (HookDetour,
+// HookWrap, HookSlot), which chain the owners instead. Two plugins patching the same instructions would otherwise break
+// each other in ways no log would explain.
+#define OWN_MAX 1024
+static struct { unsigned char *lo, *hi; TfePlugin *owner; } g_own[OWN_MAX];
+static int g_owns;
+static int g_ownWarned;
+static __declspec(thread) int t_shared;   // the write comes from a shared hook (no owner check)
+static TfePlugin *CodeOwner(void) { return t_plugin ? t_plugin : &g_engineSelf; }
+static TfePlugin *OwnClash(unsigned char *lo, unsigned char *hi, TfePlugin *me)   // under g_codeCs
+{
+    for (int i = 0; i < g_owns; i++) if (g_own[i].owner != me && lo < g_own[i].hi && g_own[i].lo < hi) return g_own[i].owner;
+    return NULL;
+}
+static void OwnAdd(unsigned char *lo, unsigned char *hi, TfePlugin *me)   // under g_codeCs
+{
+    for (int i = 0; i < g_owns; i++)
+        if (g_own[i].owner == me && lo <= g_own[i].hi && g_own[i].lo <= hi) {   // touching one of its own: one record
+            if (lo < g_own[i].lo) g_own[i].lo = lo;
+            if (hi > g_own[i].hi) g_own[i].hi = hi;
+            return;
+        }
+    if (g_owns < OWN_MAX) { g_own[g_owns].lo = lo; g_own[g_owns].hi = hi; g_own[g_owns].owner = me; g_owns++; }
+    else if (!g_ownWarned) { g_ownWarned = 1; Log("patch: more than %d separate changes - the ones after aren't checked against other plugins'", OWN_MAX); }
+}
+
 static int WriteCode(unsigned char *at, const void *bytes, size_t n, const char *what)
 {
     static HANDLE hs[1024];   // under g_codeCs
     const char *why = ""; DWORD ftid = 0, ferr = 0;
     EnterCriticalSection(&g_codeCs);
+    TfePlugin *me = CodeOwner(), *other = t_shared ? NULL : OwnClash(at, at + n, me);
+    if (other) {
+        LeaveCriticalSection(&g_codeCs);
+        Log("ERROR %s: those bytes (%p) were changed by %s already - not patched", what, at, other->name);
+        return 0;
+    }
     int cnt = g_loaderPhase ? 0 : SuspendOthers(hs, 1024, at, at + n, &why, &ftid, &ferr);
     if (cnt < 0) {
         LeaveCriticalSection(&g_codeCs);
@@ -339,6 +407,7 @@ static int WriteCode(unsigned char *at, const void *bytes, size_t n, const char 
         FlushInstructionCache(GetCurrentProcess(), at, n);
     } else err = GetLastError();
     for (int i = 0; i < cnt; i++) { ResumeThread(hs[i]); CloseHandle(hs[i]); }
+    if (ok) OwnAdd(at, at + n, me);
     LeaveCriticalSection(&g_codeCs);
     if (!ok) Log("ERROR %s: VirtualProtect failed (%lu) - not patched", what, err);
     return ok;
@@ -361,42 +430,14 @@ static int PatchVerified(unsigned char *at, const unsigned char *expect, const u
     return 1;
 }
 
-static int EarlyPatch(unsigned char *at, const unsigned char *expect, const unsigned char *repl, size_t n, const char *what)
+// --- call-outs ---------------------------------------------------------------------------------------------------
+// The call-out (v40 EntryDetour's trampoline): fn is called with rcx = the original rcx (argReg 0) or r8 (argReg 2),
+// the other argument registers as they were. useResult: 1 = rax replaces rcx before the code after it runs, 2 = rax
+// replaces rdx, 3 = gate: when fn returns nonzero the function returns fn's result minus 1 at once. | 0x10: xmm0-3
+// (float arguments) are kept across fn. Emitted at p; returns the end.
+static unsigned char *EmitCallout(unsigned char *p, void *fn, int argReg, int useResult)
 {
-    if (memcmp(at, expect, n) != 0) { Log("ERROR start-up: %s: original bytes differ - not patching", what); return 0; }
-    if (!WriteCode(at, repl, n, what)) return 0;
-    Log("start-up: %s patched", what);
-    return 1;
-}
-
-// A detour at a function's first 5 bytes (one whole instruction, copied to the trampoline): fn is called with
-// rcx = the original rcx (argReg 0) or r8 (argReg 2), the other argument registers as they were. useResult:
-// 1 = rax replaces rcx before the original runs, 2 = rax replaces rdx, 3 = gate: when fn returns nonzero the
-// function returns fn's result minus 1 at once (the original doesn't run). | 0x10: xmm0-3 (float arguments)
-// are kept across fn.
-static int EntryDetourLen(unsigned char *at, const unsigned char *orig, int len, void *fn, int argReg, int useResult, const char *what);
-static int EntryDetour(unsigned char *at, const unsigned char *orig, void *fn, int argReg, int useResult, const char *what)
-{
-    return EntryDetourLen(at, orig, 5, fn, argReg, useResult, what);
-}
-// the same with len (5..15) bytes of whole instructions moved to the trampoline (no rip-relative ones)
-static unsigned char *EntryTramp(unsigned char *at, const unsigned char *orig, int len, void *fn, int argReg, int useResult, const char *what);
-static int EntryDetourLen(unsigned char *at, const unsigned char *orig, int len, void *fn, int argReg, int useResult, const char *what)
-{
-    unsigned char *t = EntryTramp(at, orig, len, fn, argReg, useResult, what);
-    // v40: the first 5 bytes only (a jump); the rest of the moved instructions is never reached. Every other thread is
-    // paused while it is written (it was a bare write: hooks installed while the game ran could tear an instruction).
-    return t && WriteJump(at, t, 5, what);
-}
-// v40: builds the trampoline only (M05Watch writes the jump to it again after a reload)
-static unsigned char *EntryTramp(unsigned char *at, const unsigned char *orig, int len, void *fn, int argReg, int useResult, const char *what)
-{
-    __try { if (memcmp(at, orig, len) != 0) { Log("ERROR %s: original bytes differ - not installed", what); return NULL; } }
-    __except (EXCEPTION_EXECUTE_HANDLER) { Log("ERROR %s: the code isn't readable - not installed", what); return NULL; }
-    unsigned char *t = CaveOpen(at, 160);
-    if (!t) return NULL;
-    unsigned char *p = t;
-    int keepXmm = (useResult & 0x10) != 0;   // float arguments (xmm0-3) survive fn
+    int keepXmm = (useResult & 0x10) != 0;
     useResult &= 0xF;
     unsigned char frame = keepXmm ? 0x68 : 0x28;
     *p++ = 0x51; *p++ = 0x52; *p++ = 0x41; *p++ = 0x50; *p++ = 0x41; *p++ = 0x51;   // push rcx, rdx, r8, r9
@@ -418,10 +459,159 @@ static unsigned char *EntryTramp(unsigned char *at, const unsigned char *orig, i
         *p++ = 0x85; *p++ = 0xC0; *p++ = 0x74; *p++ = 0x04;
         *p++ = 0x8D; *p++ = 0x40; *p++ = 0xFF; *p++ = 0xC3;                         // lea eax,[rax-1] / ret
     }
+    return p;
+}
+static unsigned char *EmitJmp(unsigned char *p, unsigned char *to)   // jmp to (rel32 when in reach, else through [rip])
+{
+    if (Rel32Ok(p + 5, to)) { *p++ = 0xE9; *(int *)p = (int)(to - (p + 4)); return p + 4; }
+    *p++ = 0xFF; *p++ = 0x25; *(int *)p = 0; p += 4;
+    *(unsigned long long *)p = (unsigned long long)(ULONG_PTR)to; return p + 8;
+}
+static int CodeSame(const unsigned char *at, const unsigned char *orig, int len, const char *what)   // 1 = at starts with orig
+{
+    __try { if (memcmp(at, orig, len) != 0) { Log("ERROR %s: original bytes differ - not installed", what); return 0; } }
+    __except (EXCEPTION_EXECUTE_HANDLER) { Log("ERROR %s: the code isn't readable - not installed", what); return 0; }
+    return 1;
+}
+// The call-out on its own, ending in the original first instruction(s) and a jump back: the caller writes the jump to it
+// (for code that is unloaded and loaded again, such as a mission DLL: no shared site). len 5..15 bytes of whole
+// instructions, none RIP-relative.
+static unsigned char *DetourBuild(unsigned char *at, const unsigned char *orig, int len, void *fn, int argReg, int useResult, const char *what)
+{
+    if (len < 5 || len > 15 || !CodeSame(at, orig, len, what)) return NULL;
+    unsigned char *t = CaveOpen(at, 192);
+    if (!t) return NULL;
+    unsigned char *p = EmitCallout(t, fn, argReg, useResult);
     memcpy(p, orig, len); p += len;                                                 // the original first instruction(s)
-    *p++ = 0xE9; *(int *)p = (int)((at + len) - (p + 4)); p += 4;                   // jmp back
+    p = EmitJmp(p, at + len);                                                       // and back
     CaveClose(t, p);
     return t;
+}
+
+// --- shared hooks (v54) ------------------------------------------------------------------------------------------
+// A hook site is a function entry that one or more owners hook. The first hook moves the entry's first len bytes into
+// a trampoline (the original: those instructions, then a jump back) and puts a jump at the entry; each hook's code goes
+// on to what the entry led to before it (site.target), and the entry then leads to the new hook. So the last hook in
+// runs first, and every hook reaches the original unless a gate returns early. Before v54: EntryDetour / CoreWrap, one
+// owner per entry (a second one failed on the changed bytes).
+#define SITE_MAX 128
+#define SITE_FNS 16
+static struct { unsigned char *at; int len; unsigned char orig[16]; unsigned char *target; int hooks; void *fn[SITE_FNS]; } g_site[SITE_MAX];
+static int g_sites;
+// (review) the same fn twice on one site would call itself through its own *next (a wrap) or run twice (a detour)
+static int SiteHas(int i, void *fn, const char *what)
+{
+    for (int k = 0; k < g_site[i].hooks && k < SITE_FNS; k++)
+        if (g_site[i].fn[k] == fn) { Log("ERROR %s: that function hooks this place already - not installed again", what); return 1; }
+    return 0;
+}
+// The site at at (made when it is new: bytes checked, original trampoline built; the entry is written by SiteLead).
+// Under g_codeCs. -1 when not possible (logged).
+static int SiteGet(unsigned char *at, const unsigned char *orig, int len, const char *what)
+{
+    if (len < 5 || len > 15) { Log("ERROR %s: %d bytes can't be moved (5 to 15) - not installed", what, len); return -1; }
+    for (int i = 0; i < g_sites; i++) {
+        if (g_site[i].at != at) continue;
+        // hooked already: orig is checked against the bytes the first hook moved (and the code after them, if longer)
+        int n = len < g_site[i].len ? len : g_site[i].len;
+        if (memcmp(g_site[i].orig, orig, n) != 0) { Log("ERROR %s: original bytes differ - not installed", what); return -1; }
+        if (len > n && !CodeSame(at + n, orig + n, len - n, what)) return -1;
+        return i;
+    }
+    if (g_sites >= SITE_MAX) { Log("ERROR %s: too many hooked functions (%d) - not installed", what, SITE_MAX); return -1; }
+    if (!CodeSame(at, orig, len, what)) return -1;
+    TfePlugin *other = OwnClash(at, at + len, CodeOwner());
+    if (other) { Log("ERROR %s: those bytes (%p) were changed by %s already - not installed", what, at, other->name); return -1; }
+    unsigned char *t = CaveOpen(at, 32);
+    if (!t) return -1;
+    unsigned char *p = t;
+    memcpy(p, orig, len); p += len;
+    p = EmitJmp(p, at + len);
+    CaveClose(t, p);
+    int i = g_sites++;
+    g_site[i].at = at; g_site[i].len = len; memcpy(g_site[i].orig, orig, len); g_site[i].target = t; g_site[i].hooks = 0;
+    return i;
+}
+// the entry now leads to stub (which goes on to the old target), for fn. Under g_codeCs. 1 = written. Only the jump's 5
+// bytes are written (the rest of the moved instructions is never reached; as EntryDetour did), but the record covers all
+// len bytes, so no other owner writes into them.
+static int SiteLead(int i, unsigned char *stub, void *fn, const char *what)
+{
+    t_shared = 1;
+    int ok = WriteJump(g_site[i].at, stub, 5, what);
+    t_shared = 0;
+    if (!ok) return 0;
+    if (!g_site[i].hooks) OwnAdd(g_site[i].at, g_site[i].at + g_site[i].len, CodeOwner());
+    if (g_site[i].hooks < SITE_FNS) g_site[i].fn[g_site[i].hooks] = fn;
+    g_site[i].target = stub;
+    g_site[i].hooks++;
+    return 1;
+}
+// A call-out at a function's entry (see EmitCallout for argReg / useResult), shared with any other owner's. 1 = in.
+static int HookDetour(unsigned char *at, const unsigned char *orig, int len, void *fn, int argReg, int useResult, const char *what)
+{
+    EnterCriticalSection(&g_codeCs);
+    int i = SiteGet(at, orig, len, what), ok = 0;
+    if (i >= 0 && !SiteHas(i, fn, what)) {
+        unsigned char *t = CaveOpen(at, 192);
+        if (t) {
+            unsigned char *p = EmitJmp(EmitCallout(t, fn, argReg, useResult), g_site[i].target);
+            CaveClose(t, p);
+            ok = SiteLead(i, t, fn, what);
+        }
+    }
+    LeaveCriticalSection(&g_codeCs);
+    return ok;
+}
+// The whole function replaced by fn; *next runs what the entry led to before (another owner's hook, or the original).
+// *next is set before the entry leads to fn (a thread entering at once finds it). Returns *next; NULL when not in (logged;
+// *next is then left as it was: a refused second wrap must not cut the first one's chain).
+static void *HookWrap(unsigned char *at, const unsigned char *orig, int len, void *fn, void *volatile *next, const char *what)
+{
+    EnterCriticalSection(&g_codeCs);
+    int i = SiteGet(at, orig, len, what);
+    void *r = NULL;
+    if (i >= 0 && !SiteHas(i, fn, what)) {
+        unsigned char *t = CaveOpen(at, 16);
+        if (t) {
+            unsigned char *p = t;
+            *p++ = 0xFF; *p++ = 0x25; *(int *)p = 0; p += 4;                        // jmp [rip+0]
+            *(unsigned long long *)p = (unsigned long long)(ULONG_PTR)fn; p += 8;   // dq fn
+            CaveClose(t, p);
+            void *was = *next;
+            *next = g_site[i].target;
+            if (SiteLead(i, t, fn, what)) r = *next; else *next = was;
+        }
+    }
+    LeaveCriticalSection(&g_codeCs);
+    return r;
+}
+// A function pointer (a vtable slot, a handler) replaced by fn; *next gets what was there, set before the swap. Any
+// number of owners can take one slot, each calling its *next. 1 = in.
+#define SLOT_MAX 256
+static struct { void **slot; void *fn; } g_slotFn[SLOT_MAX];   // (review) fn already on a slot further down its chain
+static int g_slotFns;
+static int HookSlot(void **slot, void *fn, void *volatile *next, const char *what)
+{
+    EnterCriticalSection(&g_codeCs);
+    void *was = NULL;
+    int bad = 0;
+    __try { was = *slot; } __except (EXCEPTION_EXECUTE_HANDLER) { bad = 1; }   // (review) a bad pointer must not keep the lock
+    if (bad) { LeaveCriticalSection(&g_codeCs); Log("ERROR %s: the slot isn't readable - not installed", what); return 0; }
+    for (int k = 0; k < g_slotFns; k++)
+        if (g_slotFn[k].slot == slot && g_slotFn[k].fn == fn) {   // in already: again would call itself (*next left alone)
+            LeaveCriticalSection(&g_codeCs);
+            if (was != fn) Log("ERROR %s: that function hooks this slot already - not installed again", what);
+            return was == fn;
+        }
+    __try { *next = was; } __except (EXCEPTION_EXECUTE_HANDLER) { bad = 1; }
+    if (bad) { LeaveCriticalSection(&g_codeCs); Log("ERROR %s: next isn't writable memory - not installed", what); return 0; }
+    t_shared = 1;
+    int ok = WriteCode((unsigned char *)slot, &fn, sizeof fn, what);
+    t_shared = 0;
+    if (ok && g_slotFns < SLOT_MAX) { g_slotFn[g_slotFns].slot = slot; g_slotFn[g_slotFns].fn = fn; g_slotFns++; }
+    LeaveCriticalSection(&g_codeCs);
+    return ok;
 }
 
 // --- quest data from the proxy (v11) ---------------------------------------------------------------------
@@ -463,14 +653,14 @@ static int CodeHas(const unsigned char *f, size_t within, const char *bytes, siz
 
 // Dark console command descriptor (0x28 bytes): name, type (0 = no argument, 5 = string argument),
 // function, help text, flags (ANDed with a global mask at dispatch: 0 = never runs; the engine uses -1).
-typedef struct { const char *name; int type; int pad; void *fn; const char *help; unsigned long long flags; } DarkCmd;
+typedef TfeDarkCmd DarkCmd;   // v54: tfe_api.h
 
 // The Kex console (kex.execute from the menu's Lua, the ~ console) has its own command list and doesn't
 // see Dark's command tables: "Unknown command: tfcoop_ui" (run c1). Its commands are nodes
 // { name, next, fn(void), 0 } appended by static initialisers (e.g. 0x11A60 for net_host) to the list at
 // console+0x10040 (head) / +0x10048 (tail); console = 0x13E0F0(). A command reads its argument text from
 // the args object [0x19C4E40]: +0x10 char*, +0x18 length (net_client's wrapper 0x3366D0 via 0x214E0).
-typedef struct KexCmd { const char *name; struct KexCmd *next; void (*fn)(void); void *extra; } KexCmd;
+typedef TfeKexCmd KexCmd;
 static void KexArgs(char *out, size_t n)
 {
     out[0] = 0;
@@ -531,35 +721,10 @@ static int CoreAddKexCmds(KexCmd *cmds, int n)
     } __except (EXCEPTION_EXECUTE_HANDLER) { return 0; }
 }
 
-// --- wrapping a whole function (v49) -----------------------------------------------------------------------------
-// The function's entry jumps to fn; the returned pointer runs the original (its first len bytes - whole instructions,
-// none RIP-relative - copied, then a jump back), so fn can call it and do its own work before or after. DllMain only
-// (or under WriteCode's pause). *orig_out is set before the jump goes live (a thread entering at once finds it); NULL
-// when not installed (logged).
-static void *CoreWrap(unsigned char *at, const unsigned char *orig, int len, void *fn, void *volatile *orig_out, const char *what)
-{
-    *orig_out = NULL;
-    if (len < 5 || len > 15) return NULL;
-    __try { if (memcmp(at, orig, len) != 0) { Log("ERROR %s: original bytes differ - not installed", what); return NULL; } }
-    __except (EXCEPTION_EXECUTE_HANDLER) { Log("ERROR %s: the code isn't readable - not installed", what); return NULL; }
-    unsigned char *t = CaveOpen(at, 64);
-    if (!t) return NULL;
-    unsigned char *p = t;
-    memcpy(p, orig, len); p += len;                                                 // the original's first instructions
-    *p++ = 0xE9; *(int *)p = (int)((at + len) - (p + 4)); p += 4;                   // jmp back into it
-    unsigned char *j = p;                                                           // the entry's jump lands here:
-    *p++ = 0xFF; *p++ = 0x25; *(int *)p = 0; p += 4;                                // jmp [rip+0]
-    *(unsigned long long *)p = (unsigned long long)(ULONG_PTR)fn; p += 8;           // dq fn
-    CaveClose(t, p);
-    *orig_out = t;   // review: before the entry's jump, not after
-    if (!WriteJump(at, j, len, what)) { *orig_out = NULL; return NULL; }
-    return t;
-}
-
 // --- the engine's settings (v49) -----------------------------------------------------------------------------------
 // Saved Games\...\tfengine.txt: one "key=value" a line ('#' starts a comment). Read once at start-up (EngineInit); a
 // missing file or key means the default. v52: the settings page writes it (EngineSettingPut); comments and unknown keys stay.
-#define TFE_VERSION "1.0.0"   // Taffer's Engine's version (the start-up log line, the settings page's Engine tab)
+#define TFE_VERSION "1.1.0"   // Taffer's Engine's version (the start-up log line, the settings page's Engine tab, api->engineVersion)
 #define TFE_SETTINGS_MAX 8192
 static char g_tfeSettings[TFE_SETTINGS_MAX];
 static int g_tfeSettingsCut;   // v52 (review): the file is longer than the buffer - never written back (it would lose the rest)
