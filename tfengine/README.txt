@@ -43,9 +43,11 @@ WHAT IT DOES
   like) instead of 64, all with their pictures even when many are made at
   once, and load 1024 different pictures instead of 128; an item a mod
   stops drawing for a while, or that was showing when the pause menu
-  opened, keeps its picture, uncompressed 32-bit .dds
-  textures get their own colours (the game swapped red and blue), and shop
-  rows scrolled in with the mouse wheel get their pictures.
+  opened, keeps its picture; items made from pictures with soft edges or
+  shadows keep them; a mod can take one of its overlay handlers away at any
+  time (the game could crash); uncompressed 32-bit .dds textures get their
+  own colours (the game swapped red and blue), and shop rows scrolled in
+  with the mouse wheel get their pictures.
 
 KNOWN LIMITATIONS
   - Needs the dxgi.dll from Taffer's Engine 1.7.0 or later in the game

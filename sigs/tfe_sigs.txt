@@ -38,3 +38,7 @@ RVA_LUA_STATE_PTR          0xF74A358  exe  # v56 Lua bridge: the menus' lua_Stat
 RVA_LUA_SETSTR             0x0AB54F0  exe  # v56: Lua 5.4 auxsetstr(L, const TValue *t, const char *k): t[k] = the value on top, popped
 RVA_LUA_STRNEW             0x0AC51C0  exe  # v56: luaS_new(L, const char *s): a TString (the API's string cache)
 RVA_LUA_CHECKSTACK         0x0AB4770  exe  # v56: lua_checkstack(L, n): room for n more values (and ci->top raised), 0 = none
+RVA_OVLSRV_PTR             0xF720220  exe  # v68 engine: the DarkOverlay service (vt+28h: its one handler, the handler list object or none); also how the engine tells DarkOverlay's handler functions from ShockOverlay's byte-identical ones (tfe_fixes.c OvhFind)
+RVA_2D_QUADS               0x0119890  exe  # v69 engine: the immediate 2D quads' draw (rcx -, rdx = the render context: state +1A40h, its dirty flag +1A68h): mov [rsp+8],rcx / push rbx / sub rsp,50h
+RVA_HW2D_ITEM_CALL         0x0346096  exe  # v69: in darkHW2DLocal vt+0x118 (textures' draw), its call of the batch draw (0x3442B0) for each overlay item's texture: call rel32
+RVA_OVL_COMPOSITE          0x03397F0  exe  # v69: the overlay renderer's draw of the items to the screen (rcx = the renderer: entries +10h, count +1Ch; rdx = the render context): mov rax,rsp / push rbx / push r15 / sub rsp,98h

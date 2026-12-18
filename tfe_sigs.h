@@ -43,6 +43,10 @@ enum {
     TFE_SIG_RVA_LUA_SETSTR,
     TFE_SIG_RVA_LUA_STRNEW,
     TFE_SIG_RVA_LUA_CHECKSTACK,
+    TFE_SIG_RVA_OVLSRV_PTR,
+    TFE_SIG_RVA_2D_QUADS,
+    TFE_SIG_RVA_HW2D_ITEM_CALL,
+    TFE_SIG_RVA_OVL_COMPOSITE,
     TFE_SIG_COUNT
 };
 
@@ -88,6 +92,10 @@ static const SigDef g_tfeSigDefs[TFE_SIG_COUNT] = {
     { "RVA_LUA_SETSTR", 0, 0, 0, "48 89 5C 24 08 48 89 6C 24 18 48 89 74 24 20 57 48 83 EC 30 48 8B F2", 0, 0, 0, 0, 0, 0, 0xAB6960u, 0, 0xAB6960u },
     { "RVA_LUA_STRNEW", 0, 0, 0, "48 89 5C 24 08 57 48 83 EC 20 4C 8B D2 B8 B3 CF 21 35", 0, 0, 0, 0, 0, 0, 0xAC6630u, 0, 0xAC6630u },
     { "RVA_LUA_CHECKSTACK", 0, 0, 0, "48 89 5C 24 08 48 89 74 24 10 57 48 83 EC 20 4C 8B 41 10", 0, 0, 0, 0, 0, 0, 0xAB5BE0u, 0, 0xAB5BE0u },
+    { "RVA_OVLSRV_PTR", 0, 1, 0, "48 89 05 ?? ?? ?? ?? 48 85 C0 74 31 48 89 5D 18 4C 8D 45 18 48 8B 08 48 8D 15 ?? ?? ?? ?? 4C 8B 09 48 8B C8 41 FF D1 48 8B 4D 18 48 85 C9 74 0D 48 8B 01 FF 50 10 48 89 1D ?? ?? ?? ?? 83 3D ?? ?? ?? ?? 01", 3, 7, 0, "48 8B 0D ?? ?? ?? ?? 48 89 1D ?? ?? ?? ?? 48 85 C9 74 06 48 8B 01 FF 50 10 83 3D ?? ?? ?? ?? 02 48 89 1D ?? ?? ?? ?? 0F 85 ?? ?? ?? ??", 3, 7, 0x2E1AB9u, 0x2E212Du, 0xF7233A0u },
+    { "RVA_2D_QUADS", 0, 0, 0, "48 89 4C 24 08 53 48 83 EC 50 8B 05 ?? ?? ?? ?? 48 8B DA 85 C0 0F 84 ?? ?? ?? ?? 8B 0D ?? ?? ?? ?? 3B C8 74 0B 2B C1 83 F8 03", 0, 0, 0, 0, 0, 0, 0x119BC0u, 0, 0x119BC0u },
+    { "RVA_HW2D_ITEM_CALL", 0, 0, 0, "E8 ?? ?? ?? ?? 49 8B 06 49 8B CE FF 50 58 FF C7", 0, 0, 0, 0, 0, 0, 0x347356u, 0, 0x347356u },
+    { "RVA_OVL_COMPOSITE", 0, 0, 0, "48 8B C4 53 41 57 48 81 EC 98 00 00 00 80 79 29 00", 0, 0, 0, 0, 0, 0, 0x33AAB0u, 0, 0x33AAB0u },
 };
 
 static unsigned g_tfeSigRva[TFE_SIG_COUNT];
@@ -127,3 +135,7 @@ static unsigned g_tfeSigRva[TFE_SIG_COUNT];
 #define RVA_LUA_SETSTR (g_tfeSigRva[TFE_SIG_RVA_LUA_SETSTR])
 #define RVA_LUA_STRNEW (g_tfeSigRva[TFE_SIG_RVA_LUA_STRNEW])
 #define RVA_LUA_CHECKSTACK (g_tfeSigRva[TFE_SIG_RVA_LUA_CHECKSTACK])
+#define RVA_OVLSRV_PTR (g_tfeSigRva[TFE_SIG_RVA_OVLSRV_PTR])
+#define RVA_2D_QUADS (g_tfeSigRva[TFE_SIG_RVA_2D_QUADS])
+#define RVA_HW2D_ITEM_CALL (g_tfeSigRva[TFE_SIG_RVA_HW2D_ITEM_CALL])
+#define RVA_OVL_COMPOSITE (g_tfeSigRva[TFE_SIG_RVA_OVL_COMPOSITE])

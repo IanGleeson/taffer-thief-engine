@@ -12,7 +12,7 @@
 // v46 (16 December 2026): split out of dxgi_proxy.c, the code moved as it was.
 
 // v52: which features went in (the settings page's Engine tab lists them)
-enum { FEAT_PICTURES = 1, FEAT_OVERLAY = 2, FEAT_ICONS = 4, FEAT_LISTS = 8, FEAT_MENU = 16, FEAT_LUA = 32, FEAT_EXT = 64, FEAT_LUA_ADDRS = 128, FEAT_OVL_ITEMS = 256, FEAT_OVL_FRAME = 512, FEAT_OVL_BITMAPS = 1024, FEAT_OVL_KEEP = 2048, FEAT_DDS32 = 4096, FEAT_OVL_MENU = 8192 };   // v66: FEAT_OVL_MENU   // v65: FEAT_DDS32   // v64: FEAT_OVL_KEEP   // v62: FEAT_OVL_BITMAPS   // v61: FEAT_OVL_FRAME   // v60: FEAT_OVL_ITEMS   // v56: FEAT_LUA (was the Kex command)
+enum { FEAT_PICTURES = 1, FEAT_OVERLAY = 2, FEAT_ICONS = 4, FEAT_LISTS = 8, FEAT_MENU = 16, FEAT_LUA = 32, FEAT_EXT = 64, FEAT_LUA_ADDRS = 128, FEAT_OVL_ITEMS = 256, FEAT_OVL_FRAME = 512, FEAT_OVL_BITMAPS = 1024, FEAT_OVL_KEEP = 2048, FEAT_DDS32 = 4096, FEAT_OVL_MENU = 8192, FEAT_OVL_HANDLERS = 16384, FEAT_OVL_ALPHA = 32768 };   // v69: FEAT_OVL_ALPHA   // v68: FEAT_OVL_HANDLERS   // v66: FEAT_OVL_MENU   // v65: FEAT_DDS32   // v64: FEAT_OVL_KEEP   // v62: FEAT_OVL_BITMAPS   // v61: FEAT_OVL_FRAME   // v60: FEAT_OVL_ITEMS   // v56: FEAT_LUA (was the Kex command)
 static volatile long g_tfeFeat;
 
 // Test runs only (TFCOOP_LOGSPLIT, set by coop_run.ps1): two copies on one PC share Saved Games\...\kexengine.log, and
@@ -546,6 +546,346 @@ static void InstallOverlayMenuKeep(unsigned char *img)   // DllMain: after the i
     CaveClose(t, p);
     if (WriteJump(td + 6, t, 6, "overlay (menus: the teardown's item loop)"))
         { Log("overlay: items keep their pictures through the pause menu"); InterlockedOr(&g_tfeFeat, FEAT_OVL_MENU); }
+}
+
+// --- overlay handlers removed while the handlers run (v68) -------------------------------------------------------------
+// DarkOverlay.AddHandler / RemoveHandler keep the scripts' handlers in one linked list (node +30h = the next; the head is
+// the list object's +8), and the overlay service calls the list object, whose ten methods walk it: DrawHUD reads the whole
+// chain first (recursion) and calls the handlers from the last to the first; DrawTOverlay, OnUIEnterMode, HandleKey, the
+// mouse ones and the rest call each handler and read its next pointer after the call. A node belongs to its Squirrel
+// instance: when the instance goes (its last reference dropped), its release hook unlinks the node and frees it. So a
+// script that changes the list from inside a handler call breaks the walk: RemoveHandler on the handler being called ends
+// that walk (the others miss that frame), and a handler instance let go of during a walk leaves the walk holding a freed
+// node - read for its next pointer, or called later by DrawHUD's outer frames: the crash in the Thief-Research wiki ("do
+// not call RemoveHandler inside DrawHUD", a null _class at 0x9F7554). Mods work around it by removing handlers only when
+// their script loads.
+// Fix: while a walk runs (each of the list object's ten methods is wrapped, counting), RemoveHandler of a listed handler is
+// held, and so is a release: the node stays in the list with its object made null (a removal's put back when it is made
+// or cancelled) (the method lookup, 0x2D5990, then skips
+// it: "not initialized", nothing called) and stays allocated. When the outermost walk returns, the held changes are made in
+// order: removals unlink as the game does (and take the list object off the service when the list empties), releases run
+// the game's own hook. AddHandler of a handler with a removal held cancels the removal (removed and added back in the same
+// walk ends added, as it would have). Outside walks everything is the game's. Only the DarkOverlay list: ShockOverlay's
+// (the same code, its own list and service) crashes when used at all.
+// The three functions are found by their code, which ShockOverlay's twins share byte for byte apart from the addresses
+// they use; the DarkOverlay ones are the ones that use its service (RVA_OVLSRV_PTR) at the place each one does.
+#define OVH_WALKS 10
+#define OVH_PEND 64
+#define OVH_NEXT(n) (*(void **)((unsigned char *)(n) + 0x30))
+static const char OVH_REL_PAT[] = "40 53 48 83 EC 20 48 8B D9 48 85 C9 74 79 48 8D 05 ?? ?? ?? ?? 48 89 01 48 8B 0D ?? ?? ?? ?? 48 85 C9 74 5B "
+    "48 3B D9 75 17 48 8B 41 30 48 89 05 ?? ?? ?? ?? 48 C7 43 30 00 00 00 00 EB 22 66 90 48 8D 51 30 48 8B 0A 48 85 C9 74 33 "
+    "48 3B CB 75 EF 48 8B 41 30 48 89 02 48 C7 41 30 00 00 00 00 48 83 3D ?? ?? ?? ?? 00 75 15 48 8B 0D ?? ?? ?? ?? 48 85 C9 "
+    "74 09 48 8B 01 33 D2 FF 50 28 90 48 8B CB E8 ?? ?? ?? ?? 33 C0 48 83 C4 20 5B C3";
+static const char OVH_ADD_PAT[] = "40 57 48 81 EC A0 00 00 00 8B 51 40 48 8B F9 8B 41 44 2B D0 83 FA 02 74 13 41 B8 02 00 00 00 48 81 C4 A0 00 "
+    "00 00 5F E9 ?? ?? ?? ?? 48 8B 15 ?? ?? ?? ?? 8D 48 01 48 8B 47 30 48 03 C9 48 89 9C 24 B8 00 00 00 81 3C C8 00 80 00 0A";
+static const char OVH_REM_PAT[] = "40 53 48 81 EC A0 00 00 00 8B 51 40 48 8B D9 8B 41 44 2B D0 83 FA 02 74 13 41 B8 02 00 00 00 48 81 C4 A0 00 "
+    "00 00 5B E9 ?? ?? ?? ?? 48 8B 15 ?? ?? ?? ?? 8D 48 01 48 8B 43 30 48 03 C9 81 3C C8 00 80 00 0A 74 09";
+// where each one uses the service (and the list's addresses): the release hook mov rcx,[service] at +6Ah and mov rcx,[head]
+// at +18h; AddHandler cmp qword [service],0 at +194h and lea rdx,[list object] / mov rax,[rcx] / call [rax+28h] at +242h;
+// RemoveHandler mov rcx,[service] at +1EBh
+static const unsigned char OVH_MOVRCX[] = { 0x48, 0x8B, 0x0D }, OVH_CMPQ[] = { 0x48, 0x83, 0x3D }, OVH_LEARDX[] = { 0x48, 0x8D, 0x15 };
+static const unsigned char OVH_SETH[] = { 0x48, 0x8B, 0x01, 0xFF, 0x50, 0x28 };
+static unsigned char *g_ovhSvc;        // the DarkOverlay service pointer's address
+static void **g_ovhHead;               // the first handler node
+static void *volatile g_ovhRelNext, *volatile g_ovhAddNext, *volatile g_ovhRemNext;
+static void *volatile g_ovhWalkNext[OVH_WALKS];
+static int g_ovhDepth;                 // walks running (the game thread: walks, scripts and releases all run on it)
+static struct { void *node; int release; unsigned type; void *obj; } g_ovhPend[OVH_PEND];   // type/obj: a held removal's object (+20h/+28h)
+static int g_ovhPends, g_ovhFullLogged;
+static unsigned g_ovhHeld[2];          // removals / releases held (the log at the end of the session... and tests)
+
+// the RIP-relative target of the instruction at ins (its disp32 at dispOff, the instruction len bytes long)
+static unsigned char *OvhRip(unsigned char *ins, int dispOff, int len) { return ins + len + *(int *)(ins + dispOff); }
+// the DarkOverlay one of a function's two matches: the instruction at +use (op bytes, disp32 after them, len bytes) uses the service
+static int OvhUses(unsigned char *f, unsigned use, const unsigned char *op, int len)
+{
+    return !memcmp(f + use, op, 3) && OvhRip(f + use, 3, len) == g_ovhSvc;
+}
+// the function matching pat whose instruction at +use reads the DarkOverlay service; hint first (the checked build), then a
+// scan of .text (both twins match the pattern: exactly one may use this service). NULL: not exactly one.
+static unsigned char *OvhFind(unsigned char *img, const char *pat, unsigned hint, unsigned use, const unsigned char *op, int len, const char *what)
+{
+    SigPat p; unsigned tva, tsize;
+    if (!SigParse(pat, &p) || !SigText(img, &tva, &tsize)) return NULL;
+    if (hint >= tva && hint + p.n <= tva + tsize && SigMatch(img + hint, &p) && OvhUses(img + hint, use, op, len)) return img + hint;
+    unsigned char *found = NULL; int n = 0, twins = 0;
+    for (unsigned x = tva; x + p.n <= tva + tsize && x + use + 8 <= tva + tsize; x++) {
+        if (img[x] != p.b[0] || !SigMatch(img + x, &p)) continue;
+        twins++;
+        if (OvhUses(img + x, use, op, len)) { found = img + x; n++; }
+    }
+    if (n != 1) { Log("overlay handlers: %s found %d times (%d with its pattern)", what, n, twins); return NULL; }
+    return found;
+}
+static int OvhListed(void *node)
+{
+    for (void *n = *g_ovhHead; n; n = OVH_NEXT(n)) if (n == node) return 1;
+    return 0;
+}
+// the node of handler argument 1 of a DarkOverlay.Add/RemoveHandler call (vm: top +40h, base +44h, stack +30h, 16 bytes a
+// value: an instance 0x0A008000, its user pointer +40h = the node), as their own code reads it; NULL: not that call's shape
+static void *OvhArgNode(unsigned char *vm)
+{
+    __try {
+        int top = *(int *)(vm + 0x40), base = *(int *)(vm + 0x44);
+        if (top - base != 2) return NULL;
+        unsigned char *o = *(unsigned char **)(vm + 0x30) + (size_t)(unsigned)(base + 1) * 16;
+        if (*(unsigned *)o != 0x0A008000u) return NULL;
+        unsigned char *inst = *(unsigned char **)(o + 8);
+        return inst ? *(void **)(inst + 0x40) : NULL;
+    } __except (EXCEPTION_EXECUTE_HANDLER) { return NULL; }
+}
+// a held removal's node is skipped by the rest of the walk as the game's unlink would (its object made null, as a held
+// release's); the object goes back when the removal is made or cancelled (review: the forward walks reached it and called it)
+static void OvhObjNull(void *node)
+{
+    *(unsigned *)((unsigned char *)node + 0x20) = 0x01000001u;
+    *(void **)((unsigned char *)node + 0x28) = NULL;
+}
+static void OvhObjBack(int i)
+{
+    *(unsigned *)((unsigned char *)g_ovhPend[i].node + 0x20) = g_ovhPend[i].type;
+    *(void **)((unsigned char *)g_ovhPend[i].node + 0x28) = g_ovhPend[i].obj;
+}
+static void OvhForget(void *node)   // held removals of node dropped (its object back)
+{
+    int k = 0;
+    for (int i = 0; i < g_ovhPends; i++) {
+        if (!g_ovhPend[i].release && g_ovhPend[i].node == node) { OvhObjBack(i); continue; }
+        g_ovhPend[k++] = g_ovhPend[i];
+    }
+    g_ovhPends = k;
+}
+static int OvhHold(void *node, int release)   // 1 = held (0: the list is full - the caller does it now, as the game would)
+{
+    for (int i = 0; i < g_ovhPends; i++) if (g_ovhPend[i].node == node && g_ovhPend[i].release == release) return 1;
+    if (g_ovhPends >= OVH_PEND) {
+        if (!g_ovhFullLogged) { g_ovhFullLogged = 1; Log("overlay handlers: more than %d changes in one walk - the rest made at once, as the game does", OVH_PEND); }
+        return 0;
+    }
+    g_ovhPend[g_ovhPends].node = node; g_ovhPend[g_ovhPends].release = release;
+    g_ovhPend[g_ovhPends].type = *(unsigned *)((unsigned char *)node + 0x20);
+    g_ovhPend[g_ovhPends].obj = *(void **)((unsigned char *)node + 0x28);
+    g_ovhPends++;
+    OvhObjNull(node);
+    g_ovhHeld[release ? 1 : 0]++;
+    return 1;
+}
+static void OvhUnlink(void *node)   // RemoveHandler's own steps (0x2E24EC)
+{
+    void *h = *g_ovhHead;
+    if (!node || !h) return;
+    if (h == node) *g_ovhHead = OVH_NEXT(node);
+    else {
+        void *p = h;
+        while (OVH_NEXT(p) && OVH_NEXT(p) != node) p = OVH_NEXT(p);
+        if (!OVH_NEXT(p)) return;   // not listed: the game returns without the check below
+        OVH_NEXT(p) = OVH_NEXT(node);
+    }
+    OVH_NEXT(node) = NULL;
+    void **svc = *(void ***)g_ovhSvc;
+    if (!*g_ovhHead && svc) ((void (*)(void *, void *))(*(void ***)svc)[0x28 / 8])(svc, NULL);   // the list is empty: off the service
+}
+typedef LONG_PTR (*OvhRelFn)(void *, LONG_PTR);
+static void OvhFlush(void)   // the outermost walk returned: the held changes, in order
+{
+    static int logged;
+    int done[2] = { 0, 0 };
+    while (g_ovhPends > 0) {
+        void *n = g_ovhPend[0].node; int rel = g_ovhPend[0].release;
+        if (!rel) OvhObjBack(0);
+        memmove(&g_ovhPend[0], &g_ovhPend[1], (size_t)(g_ovhPends - 1) * sizeof g_ovhPend[0]);
+        g_ovhPends--;
+        if (rel) ((OvhRelFn)g_ovhRelNext)(n, 0); else OvhUnlink(n);
+        done[rel]++;
+    }
+    if (logged < 20 && ++logged)   // rare (a script changing its handlers from inside one); the first ones only
+        Log("overlay handlers: %d removal(s), %d handler(s) let go of during a walk - done after it (%u / %u so far)%s",
+            done[0], done[1], g_ovhHeld[0], g_ovhHeld[1], logged == 20 ? " - not logged again" : "");
+}
+typedef ULONG_PTR (*OvhWalkFn)(void *, ULONG_PTR, ULONG_PTR, ULONG_PTR, ULONG_PTR, ULONG_PTR);
+// every walk method takes the list object and up to four integers (HandleKey, the mouse ones; one has a fourth on the
+// stack): the wrapper passes five on, the unused ones never read
+#define OVH_WALK(i) static ULONG_PTR OvhWalk##i(void *o, ULONG_PTR a, ULONG_PTR b, ULONG_PTR c, ULONG_PTR d, ULONG_PTR e) \
+    { g_ovhDepth++; ULONG_PTR r = ((OvhWalkFn)g_ovhWalkNext[i])(o, a, b, c, d, e); if (--g_ovhDepth == 0 && g_ovhPends) OvhFlush(); return r; }
+OVH_WALK(0) OVH_WALK(1) OVH_WALK(2) OVH_WALK(3) OVH_WALK(4) OVH_WALK(5) OVH_WALK(6) OVH_WALK(7) OVH_WALK(8) OVH_WALK(9)
+static void *const g_ovhWalkFn[OVH_WALKS] = { (void *)OvhWalk0, (void *)OvhWalk1, (void *)OvhWalk2, (void *)OvhWalk3, (void *)OvhWalk4,
+    (void *)OvhWalk5, (void *)OvhWalk6, (void *)OvhWalk7, (void *)OvhWalk8, (void *)OvhWalk9 };
+static LONG_PTR OvhRelease(void *node, LONG_PTR size)   // a handler instance went
+{
+    if (node) OvhForget(node);
+    if (node && g_ovhDepth > 0 && OvhHold(node, 1)) return 0;   // its object made null: the walk's method lookup skips it
+    return ((OvhRelFn)g_ovhRelNext)(node, size);
+}
+typedef LONG_PTR (*OvhSqFn)(unsigned char *);
+static LONG_PTR OvhRemove(unsigned char *vm)   // DarkOverlay.RemoveHandler(handler)
+{
+    if (g_ovhDepth > 0) {
+        void *node = OvhArgNode(vm);
+        if (node && OvhListed(node) && OvhHold(node, 0)) return 0;   // a listed node is a handler: the call is right, held
+    }
+    return ((OvhSqFn)g_ovhRemNext)(vm);
+}
+static LONG_PTR OvhAdd(unsigned char *vm)   // DarkOverlay.AddHandler(handler)
+{
+    if (g_ovhPends) { void *node = OvhArgNode(vm); if (node) OvhForget(node); }
+    return ((OvhSqFn)g_ovhAddNext)(vm);
+}
+static int OvhInText(unsigned char *img, void *p)
+{
+    unsigned tva, tsize;
+    return SigText(img, &tva, &tsize) && (unsigned char *)p >= img + tva && (unsigned char *)p < img + tva + tsize;
+}
+static void InstallOverlayHandlers(unsigned char *img)   // DllMain: no game threads yet
+{
+    if (!RVA_OVLSRV_PTR) { Log("overlay handlers: the DarkOverlay service isn't where expected - removing a handler while they run stays unsafe"); return; }
+    g_ovhSvc = img + RVA_OVLSRV_PTR;
+    unsigned char *rel = OvhFind(img, OVH_REL_PAT, 0x2D8890, 0x6A, OVH_MOVRCX, 7, "the release hook");
+    unsigned char *add = OvhFind(img, OVH_ADD_PAT, 0x2E33B0, 0x194, OVH_CMPQ, 8, "AddHandler");
+    unsigned char *rem = OvhFind(img, OVH_REM_PAT, 0x2E3620, 0x1EB, OVH_MOVRCX, 7, "RemoveHandler");
+    if (!rel || !add || !rem) { Log("ERROR overlay handlers: the handler functions aren't where expected - removing a handler while they run stays unsafe"); return; }
+    if (memcmp(add + 0x242, OVH_LEARDX, 3) || memcmp(add + 0x249, OVH_SETH, sizeof OVH_SETH))
+        { Log("ERROR overlay handlers: AddHandler's bytes differ - not installed"); return; }
+    unsigned char *list = OvhRip(add + 0x242, 3, 7);
+    g_ovhHead = (void **)OvhRip(rel + 0x18, 3, 7);
+    void **vt = NULL;
+    __try { vt = *(void ***)list; } __except (EXCEPTION_EXECUTE_HANDLER) { vt = NULL; }
+    // the list object: its head is its +8; its vtable has the ten walks (each reads the head, mov rbx,[rcx+8], at its start),
+    // with no code pointer before or after them (RTTI)
+    int ok = (unsigned char *)g_ovhHead == list + 8 && vt && !OvhInText(img, vt[-1]) && !OvhInText(img, vt[OVH_WALKS]);
+    for (int i = 0; ok && i < OVH_WALKS; i++) {
+        unsigned char *f = (unsigned char *)vt[i];
+        ok = OvhInText(img, f);
+        if (ok) { ok = 0; for (int k = 0; k + 4 <= 0x24; k++) if (!memcmp(f + k, "\x48\x8B\x59\x08", 4)) { ok = 1; break; } }
+    }
+    if (!ok) { Log("ERROR overlay handlers: the handler list isn't what was expected - not installed"); return; }
+    // the release first: removals are only held when a release can be held too (a freed node held for removal could come back
+    // as another handler's node)
+    if (!HookWrap(rel, (const unsigned char *)"\x40\x53\x48\x83\xEC\x20\x48\x8B\xD9", 9, (void *)OvhRelease, &g_ovhRelNext, "overlay handlers (release)")) return;
+    if (!HookWrap(rem, (const unsigned char *)"\x40\x53\x48\x81\xEC\xA0\x00\x00\x00", 9, (void *)OvhRemove, &g_ovhRemNext, "overlay handlers (RemoveHandler)")) return;
+    if (!HookWrap(add, (const unsigned char *)"\x40\x57\x48\x81\xEC\xA0\x00\x00\x00", 9, (void *)OvhAdd, &g_ovhAddNext, "overlay handlers (AddHandler)")) return;
+    int walks = 0;
+    for (int i = 0; i < OVH_WALKS; i++) walks += HookSlot(&vt[i], g_ovhWalkFn[i], &g_ovhWalkNext[i], "overlay handlers (a walk)");
+    if (walks == OVH_WALKS) { Log("overlay handlers: removing or letting go of a handler while they run waits until they're done"); InterlockedOr(&g_tfeFeat, FEAT_OVL_HANDLERS); }
+    else Log("ERROR overlay handlers: %d of %d walks wrapped - changes during the others are made at once, as the game does", walks, OVH_WALKS);
+}
+
+// --- soft edges in overlay items (v69) ---------------------------------------------------------------------------------
+// An overlay item is a texture the 2D layer draws into (create: cleared, the picture drawn in; Begin/EndTOverlayUpdate: fills,
+// pictures, text), and the overlay renderer then draws that texture on the screen. Both draws use the one blend the 2D
+// code sets, state +1A40h bits 4-19 = 5544h: colour SRC_ALPHA / INV_SRC_ALPHA and the same for alpha (the field codes:
+// 0 zero, 1 one, 4 source alpha, 5 one minus it; Vulkan's builder 0xE6600 reads bits 4-7 source colour, 8-11 source alpha,
+// 12-15 destination colour, 16-19 destination alpha). Drawn into a transparent item, a pixel of alpha a kept colour x a and
+// alpha a x a, and the screen draw multiplied by a again: measured in game (18 December 2026, orange at alpha 128 over grey
+// 128) the screen showed 128,112,96 where 192,128,64 is right; faint pixels vanished, soft edges and shadows came out
+// jagged, and an item over an opaque fill turned see-through (alpha a x a + 1 - a). DrawHUD's own DrawBitmap was right.
+// Fix: items hold premultiplied colour. Drawing into an item uses ONE for the source alpha (5514h: the alpha that results is
+// a + d(1 - a), the colour x a is premultiplied already), a fill's colour (a clear: written as it is) is multiplied by its
+// alpha, and the screen draw of the items uses ONE for the source colour (5541h) with each item's colour (its alpha from
+// UpdateTOverlayAlpha) multiplied by that alpha for the draw. Opaque pictures look as they did. Only draws with the
+// standard blend are changed (another blend some draw sets is left alone), and only these: the batch draw the textures'
+// draw calls per item texture (RVA_HW2D_ITEM_CALL, a flag around it) and the overlay renderer's screen draw
+// (RVA_OVL_COMPOSITE), both seen at the immediate quads' draw (RVA_2D_QUADS) where the state is used.
+#define OVA_ST 0x1A40      // the render context's state word
+#define OVA_DIRTY 0x1A68   // set: the state changed
+static void *volatile g_ovaQuadsNext, *volatile g_ovaCompNext, *volatile g_ovaFillNext;
+static void *g_ovaBatch;            // the batch draw (0x3442B0) the item call calls
+static int g_ovaMode;               // 1 drawing into item textures, 2 drawing the items on the screen (the game's thread)
+static unsigned g_ovaSaved[4096];   // the items' colours during a screen draw
+static void OvaQuads(void *a, unsigned char *ctx)   // the immediate quads' draw
+{
+    unsigned *st = ctx ? (unsigned *)(ctx + OVA_ST) : NULL, s = st ? *st : 0;
+    if (g_ovaMode && st && ((s >> 4) & 0xFFFF) == 0x5544) {
+        *st = (s & ~0xFFFF0u) | (g_ovaMode == 1 ? 0x55140u : 0x55410u);
+        ctx[OVA_DIRTY] = 1;
+        ((void (*)(void *, unsigned char *))g_ovaQuadsNext)(a, ctx);
+        *st = s; ctx[OVA_DIRTY] = 1;
+        return;
+    }
+    ((void (*)(void *, unsigned char *))g_ovaQuadsNext)(a, ctx);
+}
+static void OvaItemBatch(void *dev, void *ctx, void *batch)   // in place of the textures' draw's call of the batch draw
+{
+    int was = g_ovaMode;
+    g_ovaMode = 1;
+    ((void (*)(void *, void *, void *))g_ovaBatch)(dev, ctx, batch);
+    g_ovaMode = was;
+}
+static unsigned OvaPremul(unsigned c)   // r g b a bytes: r g b x a
+{
+    unsigned a = c >> 24;
+    if (a == 255) return c;
+    unsigned r = ((c & 0xFF) * a + 127) / 255, g = (((c >> 8) & 0xFF) * a + 127) / 255, b = (((c >> 16) & 0xFF) * a + 127) / 255;
+    return r | g << 8 | b << 16 | a << 24;
+}
+static void OvaComposite(unsigned char *r, void *ctx)   // the overlay renderer's screen draw
+{
+    unsigned char *e = *(unsigned char **)(r + 0x10);
+    unsigned n = *(unsigned *)(r + 0x1C);
+    if (!e || n > sizeof g_ovaSaved / sizeof g_ovaSaved[0]) { ((void (*)(void *, void *))g_ovaCompNext)(r, ctx); return; }   // (not seen: 256 items)
+    for (unsigned i = 0; i < n; i++) {   // entries 38h each: +0Ch colour, +30h in use
+        unsigned *c = (unsigned *)(e + i * 0x38 + 0x0C);
+        g_ovaSaved[i] = *c;
+        if (e[i * 0x38 + 0x30]) *c = OvaPremul(*c);
+    }
+    g_ovaMode = 2;
+    ((void (*)(void *, void *))g_ovaCompNext)(r, ctx);
+    g_ovaMode = 0;
+    if (*(unsigned char **)(r + 0x10) == e && *(unsigned *)(r + 0x1C) >= n)   // (the draw changes neither)
+        for (unsigned i = 0; i < n; i++) *(unsigned *)(e + i * 0x38 + 0x0C) = g_ovaSaved[i];
+}
+typedef void (*OvaFillFn)(void *, ULONG_PTR, ULONG_PTR, ULONG_PTR, ULONG_PTR, unsigned);
+static void OvaFill(void *dev, ULONG_PTR x0, ULONG_PTR y0, ULONG_PTR x1, ULONG_PTR y1, unsigned colour)   // a clear of the texture
+{
+    ((OvaFillFn)g_ovaFillNext)(dev, x0, y0, x1, y1, OvaPremul(colour));
+}
+static const unsigned char OVA_QUADS_BYTES[] = { 0x48, 0x89, 0x4C, 0x24, 0x08, 0x53, 0x48, 0x83, 0xEC, 0x50 };
+static const unsigned char OVA_COMP_BYTES[] = { 0x48, 0x8B, 0xC4, 0x53, 0x41, 0x57, 0x48, 0x81, 0xEC, 0x98, 0x00, 0x00, 0x00 };
+static const unsigned char OVA_FILL_BYTES[] = { 0x48, 0x89, 0x5C, 0x24, 0x20, 0x57, 0x48, 0x83, 0xEC, 0x20, 0x48, 0x8B, 0xB9, 0xD8, 0x0D, 0x00, 0x00 };
+// in the screen draw, the state it reads per item and its dirty flag (+324h mov r8,[rbx+1A40h], +34Ch cmp byte [rbx+1A68h],0):
+// the context's fields as this code knows them
+static const unsigned char OVA_COMP_ST[] = { 0x4C, 0x8B, 0x83, 0x40, 0x1A, 0x00, 0x00 }, OVA_COMP_DIRTY[] = { 0x80, 0xBB, 0x68, 0x1A, 0x00, 0x00, 0x00 };
+static void InstallOverlayAlpha(unsigned char *img)   // DllMain: no game threads yet
+{
+    if (!RVA_2D_QUADS || !RVA_HW2D_ITEM_CALL || !RVA_OVL_COMPOSITE || !RVA_HW2D_TARGET || !RVA_HW2D_RESET)
+        { Log("overlay: the 2D drawing code isn't where expected - overlay items keep the game's hard edges"); return; }
+    unsigned char *quads = img + RVA_2D_QUADS, *call = img + RVA_HW2D_ITEM_CALL, *comp = img + RVA_OVL_COMPOSITE;
+    // the 2D layer's vtable: in .rdata, the slot of vt+0x130 (RVA_HW2D_TARGET) with vt+0x120 (RVA_HW2D_RESET) two before it
+    void **vt = NULL;
+    IMAGE_NT_HEADERS64 *nt = (IMAGE_NT_HEADERS64 *)(img + ((IMAGE_DOS_HEADER *)img)->e_lfanew);
+    IMAGE_SECTION_HEADER *sec = IMAGE_FIRST_SECTION(nt);
+    for (int i = 0; i < nt->FileHeader.NumberOfSections && !vt; i++) {
+        if (memcmp(sec[i].Name, ".rdata", 6)) continue;
+        void **p = (void **)(img + sec[i].VirtualAddress), **end = (void **)(img + sec[i].VirtualAddress + sec[i].Misc.VirtualSize);
+        for (p += 0x26; p < end; p++)
+            if (*p == img + RVA_HW2D_TARGET && p[-2] == img + RVA_HW2D_RESET) { vt = p - 0x130 / 8; break; }
+    }
+    unsigned char *fill = vt ? (unsigned char *)vt[0x108 / 8] : NULL;
+    int ok = fill && !memcmp(fill, OVA_FILL_BYTES, sizeof OVA_FILL_BYTES) && !memcmp(quads, OVA_QUADS_BYTES, sizeof OVA_QUADS_BYTES)
+        && !memcmp(comp, OVA_COMP_BYTES, sizeof OVA_COMP_BYTES) && !memcmp(comp + 0x324, OVA_COMP_ST, sizeof OVA_COMP_ST)
+        && !memcmp(comp + 0x34C, OVA_COMP_DIRTY, sizeof OVA_COMP_DIRTY) && call[0] == 0xE8;
+    if (ok) {   // the fill queues a clear: mov byte [rax+rcx*8],8 (its entry kind)
+        ok = 0;
+        for (int k = 0; k + 4 <= 0x100; k++) if (!memcmp(fill + k, "\xC6\x04\xC8\x08", 4)) { ok = 1; break; }
+    }
+    if (!ok) { Log("ERROR overlay: the 2D drawing code's bytes differ - overlay items keep the game's hard edges"); return; }
+    g_ovaBatch = call + 5 + *(int *)(call + 1);
+    // order (review): each step alone leaves the items no worse than the game's - the quads' draw (no flag: as it was), the
+    // item call (alpha only: ONE for the source alpha), then the screen draw (needs that), the fill last (a partly transparent
+    // fill premultiplied before the screen draw is would come out darker)
+    if (!HookWrap(quads, OVA_QUADS_BYTES, sizeof OVA_QUADS_BYTES, (void *)OvaQuads, &g_ovaQuadsNext, "overlay (soft edges: the quads' draw)")) return;
+    unsigned char *t = CaveOpen(call, 16);
+    if (!t) return;
+    unsigned char *p = t;
+    *p++ = 0x48; *p++ = 0xB8; *(void **)p = (void *)OvaItemBatch; p += 8;           // mov rax, OvaItemBatch
+    *p++ = 0xFF; *p++ = 0xE0;                                                       // jmp rax (returns after the call)
+    CaveClose(t, p);
+    unsigned char cl[5] = { 0xE8, 0, 0, 0, 0 };
+    *(int *)(cl + 1) = (int)(t - (call + 5));
+    if (!WriteCode(call, cl, sizeof cl, "overlay (soft edges: drawing into items)")) return;
+    if (!HookWrap(comp, OVA_COMP_BYTES, sizeof OVA_COMP_BYTES, (void *)OvaComposite, &g_ovaCompNext, "overlay (soft edges: the screen draw)")) return;
+    if (HookWrap(fill, OVA_FILL_BYTES, 10, (void *)OvaFill, &g_ovaFillNext, "overlay (soft edges: fills)"))
+        { Log("overlay: overlay items keep their pictures' soft edges (premultiplied)"); InterlockedOr(&g_tfeFeat, FEAT_OVL_ALPHA); }
 }
 
 // --- uncompressed 32-bit .dds textures (v65) --------------------------------------------------------------------------
@@ -2034,12 +2374,12 @@ static int SettingsStateText(char *body, size_t bn)
     int n = _snprintf_s(body, bn, _TRUNCATE,
         "return { version = \"%s\", file = %s, chain = %s,\n"
         "  unsaved = %s, plugins = { %s },\n"
-        "  feat = { pictures = %s, overlay = %s, icons = %s, lists = %s, menu = %s, lua = %s, ext = %s, items = %s, frame = %s, bitmaps = %s, keep = %s, dds = %s, menukeep = %s } }\n",
+        "  feat = { pictures = %s, overlay = %s, icons = %s, lists = %s, menu = %s, lua = %s, ext = %s, items = %s, frame = %s, bitmaps = %s, keep = %s, dds = %s, menukeep = %s, handlers = %s, alpha = %s } }\n",
         TFE_VERSION, fileQ, chainQ,
         g_tsUnsaved ? "true" : "false", plug,
         (f & FEAT_PICTURES) ? "true" : "false", (f & FEAT_OVERLAY) ? "true" : "false", (f & FEAT_ICONS) ? "true" : "false",
         (f & FEAT_LISTS) ? "true" : "false", (f & FEAT_MENU) ? "true" : "false", (f & FEAT_LUA) ? "true" : "false",
-        (f & FEAT_EXT) ? "true" : "false", (f & FEAT_OVL_ITEMS) ? "true" : "false", (f & FEAT_OVL_FRAME) ? "true" : "false", (f & FEAT_OVL_BITMAPS) ? "true" : "false", (f & FEAT_OVL_KEEP) ? "true" : "false", (f & FEAT_DDS32) ? "true" : "false", (f & FEAT_OVL_MENU) ? "true" : "false");
+        (f & FEAT_EXT) ? "true" : "false", (f & FEAT_OVL_ITEMS) ? "true" : "false", (f & FEAT_OVL_FRAME) ? "true" : "false", (f & FEAT_OVL_BITMAPS) ? "true" : "false", (f & FEAT_OVL_KEEP) ? "true" : "false", (f & FEAT_DDS32) ? "true" : "false", (f & FEAT_OVL_MENU) ? "true" : "false", (f & FEAT_OVL_HANDLERS) ? "true" : "false", (f & FEAT_OVL_ALPHA) ? "true" : "false");
     return n > 0;
 }
 // --- Settings the mods and plugins declare (v59): the settings page's Mods tab ---------------------------------------------
@@ -2749,6 +3089,8 @@ static void EngineFeatures(void)
     InstallOverlayKeep(img);         // v64
     InstallDds32Fix(img);            // v65
     InstallOverlayMenuKeep(img);     // v66 (after v60 and v64)
+    InstallOverlayHandlers(img);     // v68
+    InstallOverlayAlpha(img);        // v69
     InstallShopIconFix(img);         // v48
     InstallShopSort(img);            // v49
     InstallMenuFiles(img);           // v50
