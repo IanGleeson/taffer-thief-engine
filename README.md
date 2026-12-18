@@ -15,6 +15,8 @@ Fixes and additions for Thief: The Dark Project Remastered that work at the engi
 - **Plugins.** Other native mods load as plugins (DLLs in `tfengine\plugins` in the game folder) instead of each needing its own `dxgi.dll`, and can hook the same game functions without breaking each other. Taffer's Co-op is one. See [Plugins](#plugins).
 - **With Taffer's Engine enabled in Extras > Mods:** Extras > Taffer's Engine has a settings page for the settings mods and plugins declare, mods can add to menu pages (scripts and stylesheets) and mark the shop's rows, and the shop's description box follows a buy or sell.
 
+For script modders: [docs/scripts.md](docs/scripts.md) lists game behaviour scripts run into and what the engine changes.
+
 The settings are in `tfengine.txt` in the game's Saved Games folder; [tfengine/README.txt](tfengine/README.txt) lists them.
 
 ## Installing
@@ -67,7 +69,7 @@ Windows loads a `dxgi.dll` from the game folder into the game in place of its ow
 - `tfe_main.c`: the `dxgi.dll` (start-up).
 - `tfe_core.c`: the exports, logs, settings, the address resolver's use, code patching and the shared hooks, the game's services and console commands.
 - `tfe_api.h`, `tfe_plugins.c`: the plugin interface and the loader; `docs/plugins.md`, `examples/hello/`.
-- `docs/menu-mods.md`: menu pages, modscript.lua and page extensions in a kpf mod; `docs/shop.md`: a mod's place in the shop (tfengine/shop.json); `docs/settings.md`: a mod's settings (tfengine/settings.json).
+- `docs/menu-mods.md`: menu pages, modscript.lua and page extensions in a kpf mod; `docs/shop.md`: a mod's place in the shop (tfengine/shop.json); `docs/settings.md`: a mod's settings (tfengine/settings.json); `docs/scripts.md`: notes for script mods (changing scripts from OnBeginScript, overlay handlers, soft-edged overlay items).
 - `tfe_fixes.c`: the fixes and features above, and the menu-file route that reads `tfengine.kpf`'s pages.
 - `tfe_sigs.c`, `tfe_sigs.h`, `sigs/`: the game addresses by byte pattern.
 - `tfengine/`: the mod's files (menu pages, and the Mods-page picture with its source in `art_src/`).

@@ -224,6 +224,21 @@ overlay items" (FEAT_OVL_ITEMS).
   names the feature.
 - Final pass (etest -Tag fin, the engine step: the Engine tab's "256 overlay items" row on; ovmany om3: 150 items); 0 ERROR.
 
+### Script metaprops changed inside OnBeginScript: researched, left alone (18 December 2026, still 1.7.0)
+
+From the Thief-Research wiki ("never call Object.AddMetaProperty inside OnBeginScript", a crash at +0x966DE0; heap
+corruption from setting Scripts on several archetypes at start-up). RE (old build): 0x966A50 is cScriptMan's
+SetObjScripts (vt+0x88). The per-instance message send (0x965810) keeps the object it delivers to on a busy list
+(this+28h, count +30h); SetObjScripts of a busy object is queued (0x969A50) and replayed by 0x969C10 once nothing is busy
+(the end of SetObjScripts, every message send, ...). The passes that send BeginScript to every script not started yet
+(0x9C08E0, 0x9C0B80, through 0x9C0520) set a script's started flag only after its BeginScript returns. Test mod tfovs
+(game alone): s1 AddMetaProperty to the script's own object in OnBeginScript and s3 the same chained: no crash, queued
+as designed; s2 AddMetaProperty to the Marker archetype in OnBeginScript: no crash, but the script got BeginScript
+twice (a nested pass re-sent it), and the nested SetObjScripts changes the script table the outer pass is walking.
+A fix (queue any SetObjScripts while a pass runs) would change when scripts start in every mission and FM, for a case
+with a known way round it (make the change from OnSim); not built. docs/scripts.md tells modders. Kit kept: tfovs, a
+minidump reader (scratchpad dmp.py).
+
 ### Soft edges in overlay items (v69; 18 December 2026, still 1.7.0)
 
 From the same wiki page (CreateTOverlayItemFromBitmap with an RGBA PNG "renders invisible") and our own notes (DrawBitmap
