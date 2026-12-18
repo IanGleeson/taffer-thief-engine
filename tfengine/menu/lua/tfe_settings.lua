@@ -13,6 +13,8 @@ local TYPES = {
     arrows = "Arrows", throwables = "Bombs and Thrown Tools", potions = "Potions", tools = "Tools",
     maps = "Maps and Notes", other = "Everything Else",
 }
+local ROWS = { "normal", "compact", "dense" }
+local ROWS_LABEL = { normal = "Normal", compact = "Compact", dense = "Dense" }
 local PLACE = { "1st", "2nd", "3rd", "4th", "5th", "6th", "7th", "8th", "9th", "10th", "11th", "12th", "13th", "14th", "15th", "16th" }
 
 -- the shop's types: the engine's list (the game's six and any a mod adds in its tfengine/shop.json), else the six
@@ -33,6 +35,7 @@ end
 local HELP = {
     shopBoxes = "Shows saved gold and the fence's cuts (Taffer's Economy) in boxes beside Cash, instead of as lines in your starting gear.",
     shopRibbon = "Puts a purple ribbon on Black Market offers, in the wares and in what you have bought.",
+    shopRows = "How tall the shop's rows are: Normal is the game's, Compact fits about 11 rows, Dense about 13.",
     shopSort = "Sorts the shop's lists by type, then within each type as chosen below. Off keeps the game's own order.",
     shopSortBy = "Within each type: by price, cheapest first, or in the order the campaign first offers each item. A Black Market offer stays next to the item it copies.",
     order = "Where this type comes in the shop's lists. Left moves it up, right moves it down.",
@@ -129,6 +132,7 @@ function tfe.render()
         rows = '<tfe_sethead>The shop page</tfe_sethead>'
             .. row("shopBoxes", "Info boxes beside Cash", onoff(st.shopBoxes), can)
             .. row("shopRibbon", "Black Market ribbon", onoff(st.shopRibbon), can)
+            .. row("shopRows", "Shop rows", ROWS_LABEL[st.shopRows] or "Compact", can)
             .. '<tfe_sethead>Sorting</tfe_sethead>'
             .. row("shopSort", "Sort the lists", onoff(st.shopSort), can)
             .. row("shopSortBy", "Within a type", st.shopSortBy == "campaign" and "Campaign order" or "Price", can and st.shopSort == 1)
@@ -257,6 +261,11 @@ function tfe.cycle(key, dir)
     if key == "shopBoxes" or key == "shopRibbon" or key == "shopSort" then
         local v = (st[key] == 1) and 0 or 1
         if not set(key, v) then tfe.render() return end
+    elseif key == "shopRows" then
+        local at = 2
+        for i, r in ipairs(ROWS) do if r == st.shopRows then at = i end end
+        local to = ((at - 1 + (dir or 1)) % #ROWS) + 1
+        if not set(key, ROWS[to]) then tfe.render() return end
     elseif key == "shopSortBy" then
         if st.shopSort ~= 1 then return end
         if not set(key, st.shopSortBy == "campaign" and "price" or "campaign") then tfe.render() return end

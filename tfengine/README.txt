@@ -16,7 +16,7 @@ WHAT IT DOES
       you have bought.
 
   Extras > Taffer's Engine, the settings page:
-    Shop    - the boxes and the ribbon on or off; sorting the shop's lists
+    Shop    - the boxes and the ribbon on or off, the rows' height; sorting the shop's lists
               on or off, within a type by price or in campaign order, and
               the order of the types (arrows, bombs and thrown tools,
               potions, tools, maps and notes, everything else, and any a
@@ -64,6 +64,8 @@ SETTINGS
                       that order, e.g. shopItems=GasArrow,FireArr
     shopBoxes=1       the boxes beside Cash (0 = lines in the starting gear)
     shopRibbon=1      the Black Market ribbon
+    shopRows=compact  the shop rows' height: normal (the game's), compact
+                      (the default, about 11 rows) or dense (about 13)
 
 
 PLUGINS

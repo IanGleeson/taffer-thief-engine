@@ -98,3 +98,14 @@ shop_item.tfe_info {
 shop_item.tfe_bm {
     decorator: image(tfe_ribbon scale-none left top);
 }
+
+/* The rows' height (setting shopRows; menu/ext/pre_shop.lua puts the class on the page): normal is the game's 76dp rows
+   10dp apart; compact (the default) 60dp, 6dp apart; dense 50dp, 4dp apart, in a smaller size. At most about 26 rows are on
+   screen at once in both lists together, under the shop's 30 item-picture slots. The ribbon scales down with the row. */
+.tfe_rows_compact shop_item { height: 60dp; margin-bottom: 6dp; }
+.tfe_rows_compact shop_model.item { width: 60dp; height: 60dp; }
+.tfe_rows_compact shop_name { height: 60dp; }
+.tfe_rows_dense shop_item { height: 50dp; margin-bottom: 4dp; font-size: 18pt; }
+.tfe_rows_dense shop_model.item { width: 50dp; height: 50dp; }
+.tfe_rows_dense shop_name { height: 50dp; }
+.tfe_rows_compact shop_item.tfe_bm, .tfe_rows_dense shop_item.tfe_bm { decorator: image(tfe_ribbon scale-down left top); }

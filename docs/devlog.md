@@ -150,3 +150,13 @@ The game reads menu pages only from base.kpf, <game>\local (with -local) and a c
   the scrollbar), rows 12dp narrower for it, position relative (offset_top from it); the focused row is kept in view
   (moved just enough, a heading right above a row coming with it: run p1 showed the first heading hidden after scrolling
   back, fixed, run p2).
+
+### Tighter shop rows, as a setting (18 December 2026, still 1.4.0)
+
+- The game's shop rows are 76dp, 10dp apart (shop.rcss): about 8 per list. Two variants were tried in the game (runs rowA,
+  rowB: 60dp / 6dp, 50dp / 4dp with 18pt text); user: make it a setting. shopRows = normal | compact (the default) | dense;
+  tfengine.kpf's tfe_shop.rcss has the sizes under .tfe_rows_compact / .tfe_rows_dense, and menu/ext/pre_shop.lua (an
+  extension of the engine's own page) sets the class on load and show from tfe_call("engine.setting", "shopRows") (new: any
+  engine setting by key). The ribbon scales down with the row. Both lists full stay under the shop's 30 item-picture slots
+  (about 26 rows on screen at most). Settings page row "Shop rows".
+- Runs rc1 (no setting: compact) and rc2 (the settings page: compact -> dense in tfengine.txt, then the shop dense); 0 ERROR.

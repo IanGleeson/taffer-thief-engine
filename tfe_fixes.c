@@ -1305,6 +1305,7 @@ static int SettingsStateText(char *body, size_t bn)
         if (k < 0) { plug[po] = 0; break; }   // (review) _TRUNCATE leaves a cut entry: drop it
         po += (size_t)k;
     }
+    char rows[16]; EngineSetting("shopRows", rows, sizeof rows, "compact");   // v58
     char fams[SD_FAMS * 100]; size_t fo = 0;   // v57: { name, label } per family (the mods add theirs)
     fams[0] = 0;
     for (int i = 0; i < g_sdFams; i++) {
@@ -1316,10 +1317,10 @@ static int SettingsStateText(char *body, size_t bn)
     }
     int n = _snprintf_s(body, bn, _TRUNCATE,
         "return { version = \"%s\", file = %s,\n"
-        "  shopSort = %d, shopSortBy = \"%s\", shopOrder = %s, shopBoxes = %d, shopRibbon = %d, shopItems = %s,\n"
+        "  shopSort = %d, shopSortBy = \"%s\", shopRows = \"%s\", shopOrder = %s, shopBoxes = %d, shopRibbon = %d, shopItems = %s,\n"
         "  unsaved = %s, plugins = { %s }, families = { %s },\n"
         "  feat = { pictures = %s, overlay = %s, icons = %s, lists = %s, menu = %s, lua = %s, ext = %s } }\n",
-        TFE_VERSION, fileQ, EngineSettingInt("shopSort", 1) ? 1 : 0, g_ssByPrice ? "price" : "campaign", ord, g_stBoxes ? 1 : 0, g_stRibbon ? 1 : 0, itemsQ,
+        TFE_VERSION, fileQ, EngineSettingInt("shopSort", 1) ? 1 : 0, g_ssByPrice ? "price" : "campaign", rows, ord, g_stBoxes ? 1 : 0, g_stRibbon ? 1 : 0, itemsQ,
         g_tsUnsaved ? "true" : "false", plug, fams,
         (f & FEAT_PICTURES) ? "true" : "false", (f & FEAT_OVERLAY) ? "true" : "false", (f & FEAT_ICONS) ? "true" : "false",
         (f & FEAT_LISTS) ? "true" : "false", (f & FEAT_MENU) ? "true" : "false", (f & FEAT_LUA) ? "true" : "false",
@@ -1344,6 +1345,15 @@ static void TsSet(const char *key, const char *v0, char *msg, size_t mn)
         g_tsUnsaved = !ok;
         *TS_FLAGS[i].flag = on && (TS_FLAGS[i].flag != &g_ssOn || g_ssOrig);   // the sort needs the wrapper in
         Log("settings page: %s %s%s", TS_FLAGS[i].key, on ? "on" : "off", ok ? "" : " (ERROR tfengine.txt not written)");
+        strcpy_s(msg, mn, "ok");
+        return;
+    }
+    if (!_stricmp(key, "shopRows")) {   // v58: the shop page's row height (tfengine.kpf: ext/pre_shop.lua, rcss/tfe_shop.rcss)
+        if (_stricmp(val, "normal") && _stricmp(val, "compact") && _stricmp(val, "dense")) { _snprintf_s(msg, mn, _TRUNCATE, "shopRows: \"%s\" is not normal, compact or dense", val); return; }
+        char low[16]; strcpy_s(low, sizeof low, val); _strlwr_s(low, sizeof low);
+        int ok = EngineSettingPut("shopRows", low);
+        g_tsUnsaved = !ok;
+        Log("settings page: shopRows %s%s", low, ok ? "" : " (ERROR tfengine.txt not written)");
         strcpy_s(msg, mn, "ok");
         return;
     }
@@ -1413,6 +1423,10 @@ static int LuaDispatch(int argc, const char *const *argv, char *out, size_t on)
     const char *name = argv[0];
     out[0] = 0;
     if (!_stricmp(name, "engine.version")) { strcpy_s(out, on, TFE_VERSION); return 1; }
+    if (!_stricmp(name, "engine.setting")) {   // v58: one of the engine's settings (tfengine.txt), nil when it isn't set
+        if (argc < 2 || !argv[1]) return 0;
+        return EngineSetting(argv[1], out, on, NULL);
+    }
     if (!_stricmp(name, "engine.state")) { SdLoad(); return SettingsStateText(out, on); }   // v57: the mods' families
     if (!_stricmp(name, "engine.set")) {
         if (argc < 3 || !argv[1] || !argv[2]) { strcpy_s(out, on, "engine.set needs a key and a value"); return 1; }
