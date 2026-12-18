@@ -224,6 +224,22 @@ overlay items" (FEAT_OVL_ITEMS).
   names the feature.
 - Final pass (etest -Tag fin, the engine step: the Engine tab's "256 overlay items" row on; ovmany om3: 150 items); 0 ERROR.
 
+### Page extensions on template pages (v71; 18 December 2026, still 1.8.0)
+
+A page built on a template whose body has its own onload / onshow (tpl_sim: onshow, the pause menu's sim_goals and
+sim_map; tpl_options: onload and onshow, the 8 Options pages) keeps the template's handler, and the one the engine added to
+the page's body never ran: extensions got no "show" on the sim pages and neither event on Options' (found with the map
+pages, v70; Mission Stats worked because it uses "load"). Now a template served through the menu route
+(menu/tpl_*.rml, from the game or a mod) gets "; if tfe_ext ~= nil and tfe_ext.fire_tpl ~= nil then tfe_ext.fire_tpl(event,
+document) end" appended to each body handler it has; a template without one gets none (an added one would win over the
+pages' own). tfe_ext.fire_tpl finds the page: "load" from a mark the page's helper (tfe_ext.reset) sets while the page
+loads, used once (fire clears it), "show" from kex.get_document_path(). The body-tag parser is shared with EmInject
+(EmBodyAttrs). sim_map.lua uses tfe_ext.on("show") again (the sim.on_show wrapper of v70 removed); menu-mods.md's known gap
+replaced by a line on template pages.
+- In the game: m1 (map test through "show": same list, turns and counter as before), o1 (main menu > Options: tfovm's
+  options_game extension logged load and show; the page drew and worked; "tpl_options.rml calls the extensions' load and
+  show" and "tpl_sim.rml calls the extensions' show" in the logs); 0 ERROR.
+
 ### 1.8.0: map pages in any order, quest values for the menus (v70; 18 December 2026; not released)
 
 User idea: the map shows one run of pages, so a page not yet found could only be hidden at either end of it; make it
@@ -239,8 +255,7 @@ current page (global 0x14AD548, range 0x14AD540 / +4) before loading its picture
 - The redraw's clamp (RVA_MAP_CLAMP) goes through a cave: a page a mod listed and didn't hide is kept, the rest clamped as
   before. Engine tab row "Map pages in any order" (FEAT_MAP_PAGES).
 - Found on the way: an extension's "show" handler isn't called on the pause menu's pages: their onshow comes from the sim
-  template and wins over the one the engine adds to the page's body (Mission Stats uses "load"). sim_map.lua wraps
-  sim.on_show instead; documented in menu-mods.md as a known gap.
+  template and wins over the one the engine adds to the page's body. Fixed in v71 (above).
 - Offline (scratchpad ov/map_test.c, both builds): installed, the page global read from the code, cave and way back, the
   clamp without quest values. In the game (test mod tfovm, Bafford, File 6): m1 page 0 at key 150 -> list 1 0 2, the
   turns go 1 -> 0 -> 2 -> 1 with the counter 1/3 .. 3/3, page 0 (Maps and Notes' cellars) drawn as "2 / 3" without

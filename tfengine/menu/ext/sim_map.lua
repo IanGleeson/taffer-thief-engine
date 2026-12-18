@@ -84,21 +84,9 @@ if gscript ~= nil and gscript.cycle_map ~= nil and not gscript.tfe_map then
     end
 end
 
--- The pause menu's pages take their onshow from the sim template (sim.on_show: the map opens on the player's page), and an
--- extension's "show" handler isn't called on them: the order is settled after sim.on_show, wrapped once per sim table.
-tfe_ext.on("load", function(document)
+-- after the page's own onshow (sim.on_show, from the sim template: the map opens on the player's page)
+tfe_ext.on("show", function(document)
     M.doc = document
     M.prefix = ""
-    if sim ~= nil and sim.on_show ~= nil and not sim.tfe_map then
-        sim.tfe_map = true
-        local game_show = sim.on_show
-        sim.on_show = function(doc)
-            game_show(doc)
-            if kex ~= nil and kex.get_document_path ~= nil and kex.get_document_path() == "menu/sim_map.rml" then
-                M.doc = doc
-                M.prefix = ""
-                pcall(M.settle)
-            end
-        end
-    end
+    M.settle()
 end)

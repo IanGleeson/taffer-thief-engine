@@ -1848,6 +1848,7 @@ static const char EM_HELPER[] =
     "function tfe_ext.reset(page)\n"
     "    tfe_ext.handlers[page .. \":load\"], tfe_ext.handlers[page .. \":show\"] = nil, nil\n"
     "    tfe_ext.cur_mod, tfe_ext.cur_page = nil, nil\n"
+    "    tfe_ext.loading = page\n"
     "end\n"
     "function tfe_ext.on(event, fn)\n"
     "    local page, mod = tfe_ext.cur_page, tfe_ext.cur_mod\n"
@@ -1857,7 +1858,19 @@ static const char EM_HELPER[] =
     "    table.insert(tfe_ext.handlers[key], { mod = mod, fn = fn })\n"
     "    return true\n"
     "end\n"
+    "-- v71: from a template's own onload / onshow (they win over the page's): load = the page whose scripts just loaded (the\n"
+    "-- mark is used once), show = the page on top\n"
+    "function tfe_ext.fire_tpl(event, document)\n"
+    "    local page = nil\n"
+    "    if event == \"load\" then page = tfe_ext.loading\n"
+    "    elseif kex ~= nil and kex.get_document_path ~= nil then\n"
+    "        local p = kex.get_document_path()\n"
+    "        if type(p) == \"string\" then page = string.match(p, \"^menu/([^/]+)%.rml$\") end\n"
+    "    end\n"
+    "    if page ~= nil then tfe_ext.fire(page, event, document) end\n"
+    "end\n"
     "function tfe_ext.fire(page, event, document)\n"
+    "    if event == \"load\" then tfe_ext.loading = nil end\n"
     "    local list = tfe_ext.handlers[page .. \":\" .. event]\n"
     "    if list == nil then return end\n"
     "    for _, h in ipairs(list) do\n"
@@ -1945,15 +1958,14 @@ static int EmIsWs(char c) { return c == ' ' || c == '\t' || c == '\r' || c == '\
 // the page text with the extensions' scripts and calls; 0 when it hasn't the expected </head> and <body ...> (then the page
 // is served as it is). mods[]: the script lines' mods, lowest priority first; css[]: v67, the mods with a stylesheet
 // (menu/ext/<page>.rcss), linked after the page's own in the same order, so the first listed mod's rules come last and win.
-static int EmInject(EmBuf *b, const char *src, size_t n, const char *key, const int *mods, int k, const int *css, int kc)
+// The body tag of src (from <body): where its onload / onshow values end (the closing quote) and its end (tagStop). 0 when it
+// can't be read safely (an unquoted handler, a tag that doesn't close).
+// (review) the body tag's attributes one by one: a name, then an optional value skipped whole, so text inside a value
+// (onload="local onshow = ...") is never taken for an attribute
+static int EmBodyAttrs(const char *body, const char *end, const char *at[2], const char *valEnd[2], char quote[2], const char **tagStopOut)
 {
-    static const char *const EV[2] = { "onload", "onshow" }, *const EVN[2] = { "load", "show" };
-    const char *end = src + n, *head = EmFindCi(src, end, "</head>");
-    const char *body = head ? EmFindCi(head, end, "<body") : NULL;
-    if (!body || body + 5 >= end || (!EmIsWs(body[5]) && body[5] != '>' && body[5] != '/')) return 0;
-    // (review) the body tag's attributes one by one: a name, then an optional value skipped whole, so text inside a value
-    // (onload="local onshow = ...") is never taken for an attribute
-    const char *at[2] = { NULL, NULL }, *valEnd[2] = { NULL, NULL }; char quote[2] = { 0, 0 };
+    static const char *const EV[2] = { "onload", "onshow" };
+    at[0] = at[1] = NULL; valEnd[0] = valEnd[1] = NULL; quote[0] = quote[1] = 0;
     const char *s = body + 5, *tagStop = NULL;
     while (s < end && !tagStop) {
         while (s < end && EmIsWs(*s)) s++;
@@ -1981,6 +1993,17 @@ static int EmInject(EmBuf *b, const char *src, size_t n, const char *key, const 
         }
     }
     if (!tagStop) return 0;
+    *tagStopOut = tagStop;
+    return 1;
+}
+static int EmInject(EmBuf *b, const char *src, size_t n, const char *key, const int *mods, int k, const int *css, int kc)
+{
+    static const char *const EV[2] = { "onload", "onshow" }, *const EVN[2] = { "load", "show" };
+    const char *end = src + n, *head = EmFindCi(src, end, "</head>");
+    const char *body = head ? EmFindCi(head, end, "<body") : NULL;
+    if (!body || body + 5 >= end || (!EmIsWs(body[5]) && body[5] != '>' && body[5] != '/')) return 0;
+    const char *at[2], *valEnd[2], *tagStop = NULL; char quote[2];
+    if (!EmBodyAttrs(body, end, at, valEnd, quote, &tagStop)) return 0;
     char line[300];
     EmPut(b, src, (size_t)(head - src));
     _snprintf_s(line, sizeof line, _TRUNCATE, "<script src=\"tfe_ext/_tfe/%s.lua\"></script>\n", key);   // the helper, this page's handlers cleared
@@ -2028,6 +2051,42 @@ static uintptr_t EmExtended(void *self, uintptr_t h, const char *key, const int 
         return EmServe(t, n);
     }
     free(t);
+    return EmServeBuf(&b);
+}
+// v71 (1.8.0): a template's own body onload / onshow wins over a page's (a page using template="sim" never ran the onshow the
+// engine adds to its body: the pause menu's pages and Options' lost the extensions' "show", Options' their "load" too).
+// A template served here gets tfe_ext.fire_tpl(event, document) appended to each handler it has, for whichever page it is
+// building; a template without one gets none (one added would win over the pages' own).
+static uintptr_t EmTemplate(void *self, uintptr_t h, const char *rel)
+{
+    size_t n = 0;
+    char *t = EmSlurp(self, h, &n);
+    if (!t) { Log("ERROR menu files: %s couldn't be read for the extensions' events", rel); return 0; }
+    static const char *const EVN[2] = { "load", "show" };
+    const char *end = t + n, *head = EmFindCi(t, end, "</head>");
+    const char *body = head ? EmFindCi(head, end, "<body") : NULL;
+    const char *at[2], *valEnd[2], *tagStop = NULL; char quote[2];
+    if (!body || body + 5 >= end || (!EmIsWs(body[5]) && body[5] != '>' && body[5] != '/') || !EmBodyAttrs(body, end, at, valEnd, quote, &tagStop)
+        || (!at[0] && !at[1]))
+        return EmServe(t, n);   // nothing of ours to add: as it is
+    EmBuf b = { 0 };
+    int order[2], no = 0;
+    if (at[0]) order[no++] = 0;
+    if (at[1]) order[no++] = 1;
+    if (no == 2 && valEnd[1] < valEnd[0]) { order[0] = 1; order[1] = 0; }
+    const char *pos = t;
+    char line[160];
+    for (int i = 0; i < no; i++) {
+        int e = order[i];
+        char inner = quote[e] == '"' ? '\'' : '"';
+        EmPut(&b, pos, (size_t)(valEnd[e] - pos));
+        _snprintf_s(line, sizeof line, _TRUNCATE, "; if tfe_ext ~= nil and tfe_ext.fire_tpl ~= nil then tfe_ext.fire_tpl(%c%s%c, document) end", inner, EVN[e], inner);
+        EmPuts(&b, line);
+        pos = valEnd[e];
+    }
+    EmPut(&b, pos, (size_t)(end - pos));
+    free(t);
+    if (g_emLogged < 60) { g_emLogged++; Log("menu files: %s calls the extensions' %s%s%s", rel, at[0] ? "load" : "", at[0] && at[1] ? " and " : "", at[1] ? "show" : ""); }
     return EmServeBuf(&b);
 }
 // menu/tfe_ext/_tfe/<page>.lua (the helper, then that page's handlers cleared) or menu/tfe_ext/<mod>/<page>.lua (that mod's
@@ -2359,6 +2418,10 @@ static uintptr_t EmOpenWrap(void *self, const void *str)   // game thread (RmlUi
     }
     if (h && g_emLogged < 60) { g_emLogged++; Log("menu files: %s served from %s", rel, g_emMod[from]); }
     if (!h) h = g_emNext(self, str);
+    if (h && g_emCloseNext && _strnicmp(rel, "menu/tpl_", 9) == 0 && !strchr(rel + 5, '/') && _stricmp(rel + strlen(rel) - 4, ".rml") == 0) {   // v71
+        uintptr_t th = EmTemplate(self, h, rel);
+        h = th ? th : (from >= 0 ? EmModOpen(self, from, rel) : g_emNext(self, str));
+    }
     if (h && (k || kc)) {
         char who[512] = "", whoc[512] = "";
         for (int i = 0; i < k; i++) { if (i) strncat_s(who, sizeof who, ", ", _TRUNCATE); strncat_s(who, sizeof who, g_emMod[ext[i]], _TRUNCATE); }

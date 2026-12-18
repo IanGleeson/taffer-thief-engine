@@ -34,7 +34,7 @@ end)
 - The page's own Lua tables (`main`, `shop`, `gscript` ...) are already defined when your file runs, so you can also wrap one of their functions. Save the original first, call it from yours, and only wrap once.
 - When the page loads again, its handlers start afresh from the extension files, so yours aren't added twice, and a mod switched off in the meantime has none.
 - Call `tfe_ext.on` while your file runs, not later from inside a handler.
-- **Known gap:** on the pause menu's pages (`sim_goals`, `sim_map` ...) the `"show"` event isn't called: they take their `onshow` from the sim template, `sim.on_show(document)`. Use `"load"`, and to act each time such a page is shown, wrap `sim.on_show` once (mark the `sim` table, as tfengine.kpf's `menu/ext/sim_map.lua` does).
+- Pages built on a template with its own `onload` / `onshow` (the pause menu's `sim_*` pages, the Options pages) call your handlers too, after the template's (1.8.0; before, `"show"` never came on those pages, nor `"load"` on Options').
 - **Styles (1.7.0):** `menu/ext/<page>.rcss` beside it is linked into the page after the page's own stylesheets, in the same order as the scripts, so the mod listed first comes last and its rules win where two mods style the same thing. A page extension can't add a stylesheet from Lua, so this is the way to give a page your look. It works without a `.lua` too. Pictures in it need absolute paths, as everywhere in the menus: write `/mods/@self/menu/assets/x.png` and the engine puts in the name your mod is mounted under (its kpf's name, or a Steam Workshop item's number).
 
 ## 4. Asking the engine and plugins: tfe_call
