@@ -255,6 +255,17 @@ table, so adding functions looked like a large RE job. It isn't: the templates o
   row "Engine calls from scripts". Docs: scripts.md ("Asking the engine: TfEngine"), settings.md, plugins.md, README,
   tfe_api.h.
 - Checks: /W3 and /W4 clean; test_sigs: the current build all at their hints, the old build 0 wrong.
+- In the game (etest -Tag sqb, D:\ThiefTest, user OK'd): the Engine tab's "Engine calls from scripts" On with its help
+  line; File 6 loaded with a test mod (tfsqtest.kpf: settings.json speed 1-10 default 5 and loud; a script on Garrett):
+  24/24 passed - the six members; Version() == Call("engine.version"); SaveDir; Setting's declared default "5", Set 7 then
+  "7", Set 99 refused ("is not a number from 1 to 10") and still "7"; loud true -> "1"; a free key set and read; an unset
+  one null; no-dot key, a missing value and a table key refused with their messages; Call("quest.get") agrees with
+  Quest.Get (DrSPocketCnt 3), missing null, an unknown name null, a table argument refused, Call() refused; Log; 2000
+  Call("engine.setting") in a row. The engine log: "TfEngine is in the scripts' VM" at the load, the three settings lines,
+  the script's line; 0 ERROR.
+- Not checked: which thread the scripts run on compared with the menus' Lua (the lock and the separate buffer cover
+  either). etest's settings steps still count four tabs (Shop went in 1.7.0), so its "engine" step lands on Plugins; the
+  Engine tab was checked by hand (PgDn once from Mods).
 
 ### 1.8.0 review fixes (18 December 2026)
 
