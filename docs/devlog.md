@@ -216,11 +216,44 @@ overlay items" (FEAT_OVL_ITEMS).
   as before).
 - Found on the way: the game turns at most about 15 new pictures into textures a frame. Items made in one frame past that
   never get theirs and stay invisible (150 made at once: one row of 15 showed, with or without the engine); made 10 a
-  frame, all 150 show. That is the "about 12-15 layers render" seen in 2026-12 tests. Not changed: a mod making many
-  items should spread them over frames.
+  frame, all 150 show. That is the "about 12-15 layers render" seen in 2026-12 tests. Fixed in v61 (next entry).
 - Review (subagent; its own disassembly of every function, byte scans of both code sections, relocations): no reference
   missed, nothing else sized by the handle (the bitmap table's 128 cap is per bitmap). Fixed: bytes that only look like
   an operand of an unknown opcode turned the fix off (two such spots in the old build 6B10AA78); they are skipped now and
   the exact count stays the check (both builds pass offline); a failed undo is logged as such; the missing-pattern line
   names the feature.
 - Final pass (etest -Tag fin, the engine step: the Engine tab's "256 overlay items" row on; ovmany om3: 150 items); 0 ERROR.
+
+### Overlay pictures past 15 a frame (v61; 18 December 2026, still 1.5.0)
+
+Each overlay item has its own texture, drawn into on the GPU through darkHW2DLocal (vtable 0xC8DED8 in 6B1C7F6F). The layer
+keeps one batch per texture drawn this frame, 16 in all, the first for the screen: vt+0x130 (0x347170, RVA_HW2D_TARGET)
+picks a texture's batch, and with the 16 taken it gives none (current -1, batch pointer NULL), so the drawing is dropped.
+The frame function (0x160080) draws the batches into their textures with vt+0x118 (0x3471F0, called at 0x160115 with the
+render context [0x19C82D0]; RVA_HW2D_FLUSH_CALL) and empties all 16 at its end (vt+0x120), so a 16th texture drawn in one
+frame stays empty for good. A batch is 9 vectors of 0x18 bytes (data, capacity, count +0xC, growth step +0x10 = 40h); ids
+at +0x18, count +0xE24.
+- First try (run of1): draw the batches at once when the 16 fill up. The early draw raised an access violation (the render
+  context isn't usable from script time) and the game then crashed in the Vulkan driver. Not kept.
+- Fix: when the 16 fill up, batches 1-15 move to one of 64 engine pages (their vector headers swapped with empty ones, so
+  nothing is copied or allocated) and the layer goes on with batch 1. The frame's call of vt+0x118 goes through a cave:
+  each page is put into the layer in turn and drawn, its counts emptied and its vectors kept for later frames, then the
+  layer's own batches are put back and drawn as before. Pages are drawn only where the game draws. 975 textures a frame;
+  past that the log says so once and the rest are dropped as before. Engine tab row "Overlay pictures past 15"
+  (FEAT_OVL_FRAME). Both builds have the same code (sigs: 28 of 28).
+- Offline (scratchpad mx/hw_test.c: the exe mapped, the patched vt+0x130 run on a fake layer whose vt+0x118 / vt+0x120 are
+  the real first bytes followed by a jump to fakes): pages fill in order, the screen's batch untouched, the draw replays
+  the pages first then the layer's own, pages emptied with their storage reused next frame, the fallbacks (pages used up,
+  a layer not as expected) drop as before; both builds, 0 failed.
+- In the game (ovmany of2: 150 items made in one frame): all 150 show, world and HUD fine, the destroyed-and-remade item
+  shows its new picture; etest of4 (Engine tab row on); 0 ERROR.
+- Review (subagent; own disassembly of both builds): the cap cave, the draw cave, the vector swap and the single caller of
+  vt+0x118 check out; nothing holds a batch across a select (canvas push/pop work by texture id). Fixed: (1) a page filled
+  in a frame the game resets without drawing (window minimized or its swapchain rebuilt: 0x1600CA; the display reopened:
+  0x3415B1) waited for a later frame, but a batch's text is an offset into the layer's string buffer and its bitmaps are
+  pointers to cached textures freed after the reset (vt+0x128): drawn later, stale data or a use-after-free in the driver.
+  The reset's entry is hooked now (RVA_HW2D_RESET, HookDetour over its first 6 bytes) and empties the pages with the
+  layer's batches. (2) The draw cave is reached by a call written over the game's call, so the return address stays in
+  the frame function (unwind data for crash reports). (3) A layer not the checked one empties the pages too. Offline test
+  now runs the game's own hooked reset on the fake layer (a reset with no draw drops the pages); both builds 0 failed; in
+  the game ovmany of5 (150 shown, no crash) and etest of6 (all steps), 0 ERROR.

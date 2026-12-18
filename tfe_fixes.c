@@ -2,6 +2,7 @@
 // Each one checks the addresses it needs (one not found switches that feature off, logged):
 //  - the Mods page's pictures of mods in the mods folder (EngineFeatures: always);
 //  - the overlay destroy fix (v47, EngineFeatures: always): destroying one script overlay item no longer blanks another;
+//  - 256 overlay items (v60) and pictures past 15 a frame (v61, always): scripts' overlay items, more of them, all drawn;
 //  - the shop icon fix (v48, EngineFeatures: always): rows scrolled in with the mouse wheel get their item pictures;
 //  - the shop sort (v49, EngineFeatures; setting shopSort): the shop's lists sorted by type;
 //  - menu files from every mod (v50 tfengine.kpf's, v55 every enabled mod's, EngineFeatures): menu/ files are read from the
@@ -12,7 +13,7 @@
 // v46 (16 December 2026): split out of dxgi_proxy.c, the code moved as it was.
 
 // v52: which features went in (the settings page's Engine tab lists them)
-enum { FEAT_PICTURES = 1, FEAT_OVERLAY = 2, FEAT_ICONS = 4, FEAT_LISTS = 8, FEAT_MENU = 16, FEAT_LUA = 32, FEAT_EXT = 64, FEAT_LUA_ADDRS = 128, FEAT_OVL_ITEMS = 256 };   // v60: FEAT_OVL_ITEMS   // v56: FEAT_LUA (was the Kex command)
+enum { FEAT_PICTURES = 1, FEAT_OVERLAY = 2, FEAT_ICONS = 4, FEAT_LISTS = 8, FEAT_MENU = 16, FEAT_LUA = 32, FEAT_EXT = 64, FEAT_LUA_ADDRS = 128, FEAT_OVL_ITEMS = 256, FEAT_OVL_FRAME = 512 };   // v61: FEAT_OVL_FRAME   // v60: FEAT_OVL_ITEMS   // v56: FEAT_LUA (was the Kex command)
 static volatile long g_tfeFeat;
 
 // Test runs only (TFCOOP_LOGSPLIT, set by coop_run.ps1): two copies on one PC share Saved Games\...\kexengine.log, and
@@ -265,6 +266,176 @@ static void InstallOverlayItems(unsigned char *img)   // DllMain: no game thread
     }
     Log("overlay: scripts can create %d overlay items (was %d): %d references moved to the new table %p", OVL_ITEMS, OVL_OLD, n + 1, tbl);
     InterlockedOr(&g_tfeFeat, FEAT_OVL_ITEMS);
+}
+
+// --- overlay pictures past 15 a frame (v61) ---------------------------------------------------------------------------
+// Every overlay item has a texture of its own that the game draws into on the GPU: create clears it and copies the bitmap in,
+// a script's Begin/EndTOverlayUpdate draws text or bitmaps into it. That drawing goes through darkHW2DLocal (the hardware 2D
+// layer), which keeps one batch per texture drawn this frame: 16 batches, the first for the screen (vt+0x130 picks one,
+// RVA_HW2D_TARGET). Once all 16 are taken it hands out no batch at all, and whatever else is drawn into a texture in that
+// frame is dropped. The frame draws the batches into their textures (vt+0x118, RVA_HW2D_FLUSH_CALL) and empties them all
+// (vt+0x120) at its end, so an item made as the 16th or later in one frame keeps an empty texture for good (RE 18 December
+// 2026: 150 items made in one frame, 15 showed; 10 a frame, all 150).
+// Fix: when the 16 are taken, the 15 texture batches move to a page of the engine's (their vectors swapped with empty ones,
+// so nothing is copied or allocated) and the layer goes on with empty batches. Where the frame draws the batches, each page
+// is put back in turn and drawn first, in the order they filled, then the layer's own; a page's vectors are emptied and kept
+// for the next frame, as the layer keeps its own. The pages are drawn only where the game draws its batches: drawing them
+// at the moment the 16 fill up (tried first, run of1) crashed in the Vulkan driver, outside the frame. Wherever the layer
+// empties its batches (vt+0x120, RVA_HW2D_RESET: the frame's end, a frame the window can't draw, the display reopened) the
+// pages are emptied with them: a batch holds text as offsets into the layer's string buffer and bitmaps as pointers to
+// cached textures, both good only until that reset (review, 18 December 2026).
+#define HW_BATCH 0xD8            // one batch: 9 vectors of 0x18 bytes (data, capacity, count at +0xC, growth step +0x10 = 40h)
+#define HW_VECS 9
+#define HW_BATCHES 0x58          // the batches; ids (the texture per batch, -1 = the screen) at +0x18, count at +0xE24
+#define HW_PAGES 64              // 15 textures a page: 975 a frame with the layer's own
+static const unsigned char HW_TARGET_BYTES[] = {   // vt+0x130 up to the cap: cmp ecx, 10h / jge <none>
+    0x4C, 0x8B, 0xC9, 0x45, 0x33, 0xC0, 0x48, 0x63, 0x89, 0x24, 0x0E, 0x00, 0x00, 0x85, 0xC9, 0x7E, 0x14, 0x49, 0x8D, 0x41, 0x18,
+    0x39, 0x10, 0x74, 0x2E, 0x41, 0xFF, 0xC0, 0x48, 0x83, 0xC0, 0x04, 0x44, 0x3B, 0xC1, 0x7C, 0xF0, 0x83, 0xF9, 0x10, 0x7D, 0x3D,
+    0x41, 0x89, 0x54, 0x89, 0x18 };
+#define HW_CAP_AT 37             // cmp ecx, 10h
+// vt+0x118, the draw: its start (the count it reads)
+static const unsigned char HW_FLUSH_BYTES[] = { 0x48, 0x8B, 0xC4, 0x41, 0x56, 0x41, 0x57, 0x48, 0x83, 0xEC, 0x68, 0x83, 0xB9, 0x24, 0x0E, 0x00, 0x00, 0x01 };
+// vt+0x120, the reset, over its first batch: the 9 counts it empties (+0xC of each vector) and the +0x10 it zeroes
+static const unsigned char HW_RESET_BYTES[] = {
+    0x45, 0x33, 0xD2, 0x48, 0x8B, 0xD1, 0x44, 0x89, 0x51, 0x10, 0x45, 0x8B, 0xC2, 0x45, 0x8B, 0xCA, 0x45, 0x39, 0x54, 0x11, 0x64, 0x76,
+    0x05, 0x45, 0x89, 0x54, 0x11, 0x64, 0x45, 0x39, 0x54, 0x11, 0x7C, 0x76, 0x05, 0x45, 0x89, 0x54, 0x11, 0x7C, 0x45, 0x39, 0x94, 0x11,
+    0xF4, 0x00, 0x00, 0x00, 0x76, 0x08, 0x45, 0x89, 0x94, 0x11, 0xF4, 0x00, 0x00, 0x00, 0x45, 0x39, 0x94, 0x11, 0x0C, 0x01, 0x00, 0x00,
+    0x76, 0x08, 0x45, 0x89, 0x94, 0x11, 0x0C, 0x01, 0x00, 0x00, 0x45, 0x39, 0x94, 0x11, 0x94, 0x00, 0x00, 0x00, 0x76, 0x08, 0x45, 0x89,
+    0x94, 0x11, 0x94, 0x00, 0x00, 0x00, 0x45, 0x39, 0x94, 0x11, 0xAC, 0x00, 0x00, 0x00, 0x76, 0x08, 0x45, 0x89, 0x94, 0x11, 0xAC, 0x00,
+    0x00, 0x00, 0x45, 0x39, 0x94, 0x11, 0xC4, 0x00, 0x00, 0x00, 0x76, 0x08, 0x45, 0x89, 0x94, 0x11, 0xC4, 0x00, 0x00, 0x00, 0x45, 0x39,
+    0x94, 0x11, 0xDC, 0x00, 0x00, 0x00, 0x76, 0x08, 0x45, 0x89, 0x94, 0x11, 0xDC, 0x00, 0x00, 0x00, 0x45, 0x39, 0x94, 0x11, 0x24, 0x01,
+    0x00, 0x00, 0x76, 0x08, 0x45, 0x89, 0x94, 0x11, 0x24, 0x01, 0x00, 0x00 };
+typedef struct { unsigned char b[15][HW_BATCH]; int ids[15], n; } HwPage;
+static HwPage *g_hwPage;          // HW_PAGES, made at install (empty vectors, as the layer's constructor makes them)
+static int g_hwUsed;              // pages filled since the last draw (the game's thread: the layer has no lock of its own)
+static void *g_hwSelect, *g_hwReset, **g_hwVtOk;
+static unsigned char *g_hwDev;   // the layer the pages were filled from
+static volatile long g_hwStashes, g_hwRefused, g_hwOut;
+static void HwEmptyVectors(unsigned char *b, int batches, int fresh)   // fresh: as the constructor (growth step 40h), else counts only
+{
+    for (int i = 0; i < batches; i++)
+        for (int k = 0; k < HW_VECS; k++) {
+            unsigned char *v = b + i * HW_BATCH + k * 0x18;
+            if (fresh) { memset(v, 0, 0x18); *(int *)(v + 0x10) = 0x40; }
+            else *(int *)(v + 0xC) = 0;
+        }
+}
+static int HwLayerOk(unsigned char *dev)   // the layer's methods are the ones read, and its vectors look as expected
+{
+    void **vt = *(void ***)dev;
+    if (vt == g_hwVtOk) return 1;
+    int ok = vt[0x130 / 8] == g_hwSelect && vt[0x120 / 8] == g_hwReset && !memcmp(vt[0x118 / 8], HW_FLUSH_BYTES, sizeof HW_FLUSH_BYTES);
+    for (int k = 0; ok && k < HW_VECS; k++) ok = *(int *)(dev + HW_BATCHES + HW_BATCH + k * 0x18 + 0x10) == 0x40;
+    if (!ok) { if (!InterlockedExchange(&g_hwRefused, 1)) Log("ERROR overlay: the 2D layer isn't laid out as expected - pictures past 15 a frame stay blank"); return 0; }
+    g_hwVtOk = vt;
+    return 1;
+}
+static void HwSwap(unsigned char *a, unsigned char *b, size_t n)
+{
+    unsigned char t[256];
+    for (size_t o = 0; o < n; o += sizeof t) {
+        size_t k = n - o < sizeof t ? n - o : sizeof t;
+        memcpy(t, a + o, k); memcpy(a + o, b + o, k); memcpy(b + o, t, k);
+    }
+}
+static void HwDropPages(void)   // the filled pages emptied (their storage kept) without drawing them
+{
+    for (int i = 0; i < g_hwUsed; i++) HwEmptyVectors(g_hwPage[i].b[0], 15, 0);
+    g_hwUsed = 0;
+}
+static void HwReset(unsigned char *dev)   // at the entry of vt+0x120: what the layer drops, its pages drop too
+{
+    if (g_hwUsed && dev == g_hwDev) HwDropPages();
+}
+static int Hw2dFull(unsigned char *dev)   // from vt+0x130's cave, the 16 taken: 1 = batches 1..15 are free now, 0 = drop as the game does
+{
+    if (!HwLayerOk(dev)) return 0;
+    int n = *(int *)(dev + 0xE24) - 1;
+    if (n != 15) return 0;
+    if (g_hwUsed >= HW_PAGES) {
+        if (!InterlockedExchange(&g_hwOut, 1)) Log("ERROR overlay: more than %d pictures drawn in one frame - the rest stay blank", 15 * (HW_PAGES + 1));
+        return 0;
+    }
+    g_hwDev = dev;
+    HwPage *p = &g_hwPage[g_hwUsed++];
+    HwSwap(dev + HW_BATCHES + HW_BATCH, p->b[0], sizeof p->b);   // the page takes the filled vectors, the layer its empty ones
+    memcpy(p->ids, dev + 0x1C, sizeof p->ids);
+    for (int i = 1; i < 16; i++) *(int *)(dev + 0x18 + i * 4) = -1;
+    p->n = n;
+    *(int *)(dev + 0xE24) = 1;
+    if (InterlockedIncrement(&g_hwStashes) == 1) Log("overlay: more than 15 pictures drawn in one frame - the rest kept for the frame's draw (first time this session)");
+    return 1;
+}
+static void __fastcall HwFlush(unsigned char *dev, void *ctx)   // in place of the frame's call of vt+0x118
+{
+    void (*draw)(void *, void *) = (void (*)(void *, void *))(*(void ***)dev)[0x118 / 8];
+    if (g_hwUsed && *(void ***)dev == g_hwVtOk) {
+        static unsigned char cur[15 * HW_BATCH];
+        int curIds[15], curN = *(int *)(dev + 0xE24);
+        unsigned char *b1 = dev + HW_BATCHES + HW_BATCH;
+        memcpy(cur, b1, sizeof cur); memcpy(curIds, dev + 0x1C, sizeof curIds);
+        for (int i = 0; i < g_hwUsed; i++) {
+            HwPage *p = &g_hwPage[i];
+            memcpy(b1, p->b[0], sizeof p->b); memcpy(dev + 0x1C, p->ids, sizeof p->ids);
+            *(int *)(dev + 0xE24) = 1 + p->n;
+            draw(dev, ctx);
+            HwEmptyVectors(b1, 15, 0);
+            memcpy(p->b[0], b1, sizeof p->b);
+        }
+        memcpy(b1, cur, sizeof cur); memcpy(dev + 0x1C, curIds, sizeof curIds);
+        *(int *)(dev + 0xE24) = curN;
+        g_hwUsed = 0;
+    }
+    HwDropPages();   // (a layer not the checked one: nothing of the pages drawn)
+    draw(dev, ctx);
+}
+static void InstallOverlayFrame(unsigned char *img)   // DllMain: no game threads yet
+{
+    if (!RVA_HW2D_TARGET || !RVA_HW2D_FLUSH_CALL || !RVA_HW2D_RESET) { Log("overlay: the 2D layer's code isn't where expected - pictures past 15 a frame stay blank"); return; }
+    unsigned char *f = img + RVA_HW2D_TARGET, *call = img + RVA_HW2D_FLUSH_CALL, *rst = img + RVA_HW2D_RESET;
+    static const unsigned char CALL1[] = { 0x48, 0x8B, 0x01, 0x48, 0x8B, 0x15 }, CALL2[] = { 0xFF, 0x90, 0x18, 0x01, 0x00, 0x00 };
+    if (memcmp(f, HW_TARGET_BYTES, sizeof HW_TARGET_BYTES) || memcmp(call, CALL1, sizeof CALL1) || memcmp(call + 10, CALL2, sizeof CALL2)
+        || memcmp(rst, HW_RESET_BYTES, sizeof HW_RESET_BYTES))
+        { Log("ERROR overlay: the 2D layer's bytes differ - pictures past 15 a frame stay blank"); return; }
+    g_hwPage = (HwPage *)VirtualAlloc(NULL, sizeof(HwPage) * HW_PAGES, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
+    if (!g_hwPage) { Log("ERROR overlay: no memory for the 2D pages - pictures past 15 a frame stay blank"); return; }
+    for (int i = 0; i < HW_PAGES; i++) HwEmptyVectors(g_hwPage[i].b[0], 15, 1);
+    g_hwSelect = f; g_hwReset = rst;
+    // the reset first (its first 6 bytes: xor r10d,r10d / mov rdx,rcx move as they are), then the frame's draw: with no page
+    // filled each only does what it did
+    if (!HookDetour(rst, HW_RESET_BYTES, 6, (void *)HwReset, 0, 0, "overlay (pictures a frame: the reset)")) return;
+    // the draw: call <cave> over the 6-byte call (rcx = the layer, rdx = the context, as it has them); the return address stays
+    // in the frame function, which has unwind data (review)
+    unsigned char *at = call + 10, *t = CaveOpen(at, 16);
+    if (!t) return;
+    unsigned char *p = t;
+    *p++ = 0x48; *p++ = 0xB8; *(void **)p = (void *)HwFlush; p += 8;              // mov rax, HwFlush
+    *p++ = 0xFF; *p++ = 0xE0;                                                       // jmp rax (returns after the call)
+    CaveClose(t, p);
+    unsigned char cl[6] = { 0xE8, 0, 0, 0, 0, 0x90 };                              // call <cave> / nop
+    *(int *)(cl + 1) = (int)(t - (at + 5));
+    if (!WriteCode(at, cl, sizeof cl, "overlay (pictures a frame: the draw)")) return;
+    // then vt+0x130's cap
+    unsigned char *cap = f + HW_CAP_AT, *room = cap + 5, *none = cap + 5 + (signed char)cap[4];
+    t = CaveOpen(cap, 64);
+    if (!t) return;
+    p = t;
+    *p++ = 0x83; *p++ = 0xF9; *p++ = 0x10;                                          // cmp ecx, 10h
+    *p++ = 0x0F; *p++ = 0x8C; *(int *)p = (int)(room - (p + 4)); p += 4;           // jl <room>: as before
+    *p++ = 0x52; *p++ = 0x41; *p++ = 0x51;                                          // push rdx / push r9 (id, the layer)
+    *p++ = 0x48; *p++ = 0x83; *p++ = 0xEC; *p++ = 0x28;                             // sub rsp, 28h (aligned: entry 8 + 16 + 28h)
+    *p++ = 0x49; *p++ = 0x8B; *p++ = 0xC9;                                          // mov rcx, r9
+    *p++ = 0x48; *p++ = 0xB8; *(void **)p = (void *)Hw2dFull; p += 8;              // mov rax, Hw2dFull
+    *p++ = 0xFF; *p++ = 0xD0;                                                       // call rax
+    *p++ = 0x48; *p++ = 0x83; *p++ = 0xC4; *p++ = 0x28;                             // add rsp, 28h
+    *p++ = 0x41; *p++ = 0x59; *p++ = 0x5A;                                          // pop r9 / pop rdx
+    *p++ = 0x85; *p++ = 0xC0;                                                       // test eax, eax
+    *p++ = 0x0F; *p++ = 0x84; *(int *)p = (int)(none - (p + 4)); p += 4;           // jz <none>: dropped, as the game does
+    *p++ = 0xB9; *(int *)p = 1; p += 4;                                             // mov ecx, 1 (the count, batches 1.. free)
+    *p++ = 0xE9; *(int *)p = (int)(room - (p + 4)); p += 4;                         // jmp <room>
+    CaveClose(t, p);
+    if (WriteJump(cap, t, 5, "overlay (pictures a frame)"))
+        { Log("overlay: more than 15 overlay pictures can be drawn in one frame (trampolines at the draw and the cap)"); InterlockedOr(&g_tfeFeat, FEAT_OVL_FRAME); }
 }
 
 // --- shop icons after a mouse-wheel scroll (v48) --------------------------------------------------------------
@@ -1447,12 +1618,12 @@ static int SettingsStateText(char *body, size_t bn)
         "return { version = \"%s\", file = %s,\n"
         "  shopSort = %d, shopSortBy = \"%s\", shopRows = \"%s\", shopOrder = %s, shopBoxes = %d, shopRibbon = %d, shopItems = %s,\n"
         "  unsaved = %s, plugins = { %s }, families = { %s },\n"
-        "  feat = { pictures = %s, overlay = %s, icons = %s, lists = %s, menu = %s, lua = %s, ext = %s, items = %s } }\n",
+        "  feat = { pictures = %s, overlay = %s, icons = %s, lists = %s, menu = %s, lua = %s, ext = %s, items = %s, frame = %s } }\n",
         TFE_VERSION, fileQ, EngineSettingInt("shopSort", 1) ? 1 : 0, g_ssByPrice ? "price" : "campaign", rows, ord, g_stBoxes ? 1 : 0, g_stRibbon ? 1 : 0, itemsQ,
         g_tsUnsaved ? "true" : "false", plug, fams,
         (f & FEAT_PICTURES) ? "true" : "false", (f & FEAT_OVERLAY) ? "true" : "false", (f & FEAT_ICONS) ? "true" : "false",
         (f & FEAT_LISTS) ? "true" : "false", (f & FEAT_MENU) ? "true" : "false", (f & FEAT_LUA) ? "true" : "false",
-        (f & FEAT_EXT) ? "true" : "false", (f & FEAT_OVL_ITEMS) ? "true" : "false");
+        (f & FEAT_EXT) ? "true" : "false", (f & FEAT_OVL_ITEMS) ? "true" : "false", (f & FEAT_OVL_FRAME) ? "true" : "false");
     return n > 0;
 }
 // --- Settings the mods and plugins declare (v59): the settings page's Mods tab ---------------------------------------------
@@ -2100,6 +2271,7 @@ static void EngineFeatures(void)
     if (g_gameDir[0]) InstallModPictures(img);
     InstallOverlayDestroyFix(img);   // v47
     InstallOverlayItems(img);        // v60
+    InstallOverlayFrame(img);        // v61
     InstallShopIconFix(img);         // v48
     InstallShopSort(img);            // v49
     InstallMenuFiles(img);           // v50
