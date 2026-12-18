@@ -13,7 +13,7 @@
 // v46 (16 December 2026): split out of dxgi_proxy.c, the code moved as it was.
 
 // v52: which features went in (the settings page's Engine tab lists them)
-enum { FEAT_PICTURES = 1, FEAT_OVERLAY = 2, FEAT_ICONS = 4, FEAT_LISTS = 8, FEAT_MENU = 16, FEAT_LUA = 32, FEAT_EXT = 64, FEAT_LUA_ADDRS = 128, FEAT_OVL_ITEMS = 256, FEAT_OVL_FRAME = 512, FEAT_OVL_BITMAPS = 1024 };   // v62: FEAT_OVL_BITMAPS   // v61: FEAT_OVL_FRAME   // v60: FEAT_OVL_ITEMS   // v56: FEAT_LUA (was the Kex command)
+enum { FEAT_PICTURES = 1, FEAT_OVERLAY = 2, FEAT_ICONS = 4, FEAT_LISTS = 8, FEAT_MENU = 16, FEAT_LUA = 32, FEAT_EXT = 64, FEAT_LUA_ADDRS = 128, FEAT_OVL_ITEMS = 256, FEAT_OVL_FRAME = 512, FEAT_OVL_BITMAPS = 1024, FEAT_OVL_KEEP = 2048 };   // v64: FEAT_OVL_KEEP   // v62: FEAT_OVL_BITMAPS   // v61: FEAT_OVL_FRAME   // v60: FEAT_OVL_ITEMS   // v56: FEAT_LUA (was the Kex command)
 static volatile long g_tfeFeat;
 
 // Test runs only (TFCOOP_LOGSPLIT, set by coop_run.ps1): two copies on one PC share Saved Games\...\kexengine.log, and
@@ -329,6 +329,132 @@ static void InstallOverlayBitmaps(unsigned char *img)   // DllMain: no game thre
     if (!TblMove(img, g, slots, BM_OLD * BM_SLOT, (size_t)BM_ITEMS * BM_SLOT, BM_REFS, ex, 2, &j, "overlay bitmaps", "128 bitmaps kept")) return;
     Log("overlay: scripts can load %d overlay bitmaps (was %d): %d references and the free-slot search moved to the new table %p", BM_ITEMS, BM_OLD, j.refs, j.tbl);
     InterlockedOr(&g_tfeFeat, FEAT_OVL_BITMAPS);
+}
+
+// --- overlay items keep their pictures when a frame skips them (v64) ----------------------------------------------------
+// After the scripts' DrawTOverlay handlers, the game's item pass (RVA_OVL_PASS) releases the renderer entry of every item
+// that wasn't drawn that frame (renderer vt+0x20) and makes a new one when it is drawn again (vt+0x18). Releasing also frees
+// the item's texture, which held all that was drawn into it (the bitmap copied in at create, a script's text), and the new
+// entry takes its size from the picture, not from UpdateTOverlaySize: an item left out for a frame came back empty for good
+// (RE and runs q0/q1, 18 December 2026: skipped for a second, never seen again, with or without a size set every frame).
+// Mods drew every item every frame, hidden ones at alpha 0, to dodge it.
+// Fix: an item left out keeps its renderer entry, marked hidden (a byte of the entry nothing else uses, +0x34), and the
+// renderer's draw loop (RVA_OVL_RPASS) skips marked entries; drawn again, the mark goes. Its texture, size, place in the
+// drawing order and handle stay; Begin/EndTOverlayUpdate and Destroy see an ordinary item (Destroy releases the entry and
+// frees the texture). An item never drawn again keeps its texture until it is destroyed. An entry that is gone (the game's
+// release of all of them) gets a new one as before. The renderer's create zeroes a new entry but not one it reuses
+// (review): before the pass makes one (an item drawn again after the game released all entries, or whose entry is gone),
+// free entries lose their marks. Needs the destroy fix (v47): without it a destroyed
+// item's slot keeps handle 0 and would keep entry 0, another item's, hidden.
+static const unsigned char OVL_PASS_BYTES[] = {   // the item pass's body: mov edx,[rbx+4] / cmp [rbx],ebp / je <not drawn> ...
+    0x8B, 0x53, 0x04, 0x39, 0x2B, 0x74, 0x46, 0x89, 0x2B, 0x83, 0xFA, 0xFF, 0x74, 0x15 };
+#define OVL_PASS_ALIVE 14        // mov rax,[renderer] / lea rcx,[renderer] / call [rax+60h] / test eax,eax / jns <next>
+#define OVL_PASS_NEW 35          // the new entry (vt+0x18): movsxd rax,edi / lea r8,[rsi+4] ...
+static const unsigned char OVL_PASS_FRESH[] = { 0x48, 0x63, 0xC7, 0x4C, 0x8D, 0x46, 0x04 };
+#define OVL_PASS_GONE 82         // not drawn: mov rax,[renderer] / lea rcx,[renderer] / call [rax+20h]
+#define OVL_PASS_UNSET 99        // mov dword [rbx+4], -1
+#define OVL_PASS_NEXT 106        // inc edi
+static const unsigned char OVL_RPASS_BYTES[] = { 0x80, 0x7C, 0x2E, 0x30, 0x00, 0x0F, 0x84 };   // cmp byte [rsi+rbp+30h],0 / je <next>
+// the renderer's vt+0x60 (is this entry in use): the layout read below (entries at +0x10, 0x38 each, count +0x1C, in use +0x30)
+static const unsigned char OVL_ALIVE_BYTES[] = {
+    0x3B, 0x51, 0x1C, 0x72, 0x06, 0xB8, 0x02, 0x03, 0x04, 0x80, 0xC3, 0x48, 0x8B, 0x49, 0x10, 0x45, 0x33, 0xC0, 0x8B, 0xC2, 0x48,
+    0x6B, 0xD0, 0x38, 0xB8, 0x05, 0x40, 0x00, 0x80, 0x44, 0x38, 0x44, 0x0A, 0x30, 0x41, 0x0F, 0x45, 0xC0, 0xC3 };
+#define OVL_HIDDEN 0x34
+static unsigned char *g_ovlRend;   // the overlay renderer (the object the item pass calls; static data, its vtable set at load)
+static unsigned char *OvlEntry(unsigned h)   // the renderer's entry h when it is in use
+{
+    if (h >= *(unsigned *)(g_ovlRend + 0x1C)) return NULL;
+    unsigned char *e = *(unsigned char **)(g_ovlRend + 0x10) + (size_t)h * 0x38;
+    return e[0x30] ? e : NULL;
+}
+static int OvlShow(unsigned h)   // item pass, drawn this frame: 1 = its entry is there (shown again), 0 = make a new one
+{
+    unsigned char *e = OvlEntry(h);
+    if (!e) return 0;
+    e[OVL_HIDDEN] = 0;
+    return 1;
+}
+static void OvlFresh(void)   // item pass, a new entry next: a free one the renderer reuses keeps its bytes, so none keeps a mark
+{
+    unsigned n = *(unsigned *)(g_ovlRend + 0x1C);
+    unsigned char *v = *(unsigned char **)(g_ovlRend + 0x10);
+    for (unsigned i = 0; i < n; i++) if (!v[(size_t)i * 0x38 + 0x30]) v[(size_t)i * 0x38 + OVL_HIDDEN] = 0;
+}
+static int OvlHide(unsigned h)   // item pass, not drawn: 1 = kept, hidden; 0 = the entry is gone (the handle goes, as the game does)
+{
+    unsigned char *e = OvlEntry(h);
+    if (!e) return 0;
+    e[OVL_HIDDEN] = 1;
+    return 1;
+}
+static void InstallOverlayKeep(unsigned char *img)   // DllMain: no game threads yet
+{
+    if (!RVA_OVL_PASS || !RVA_OVL_RPASS) { Log("overlay: the item pass isn't where expected - items left out of a frame lose their pictures"); return; }
+    unsigned char *p0 = img + RVA_OVL_PASS, *rp = img + RVA_OVL_RPASS;
+    static const unsigned char MOVRAX[] = { 0x48, 0x8B, 0x05 }, LEARCX[] = { 0x48, 0x8D, 0x0D };
+    unsigned char *a = p0 + OVL_PASS_ALIVE, *g = p0 + OVL_PASS_GONE;
+    if (memcmp(p0, OVL_PASS_BYTES, sizeof OVL_PASS_BYTES) || memcmp(a, MOVRAX, 3) || memcmp(a + 7, LEARCX, 3) || a[14] != 0xFF || a[15] != 0x50 || a[16] != 0x60
+        || a[19] != 0x79 || a + 21 + (signed char)a[20] != p0 + OVL_PASS_NEXT || memcmp(g, MOVRAX, 3) || memcmp(g + 7, LEARCX, 3) || g[14] != 0xFF || g[15] != 0x50
+        || g[16] != 0x20 || memcmp(p0 + OVL_PASS_NEW, OVL_PASS_FRESH, sizeof OVL_PASS_FRESH) || p0[OVL_PASS_UNSET] != 0xC7 || p0[OVL_PASS_UNSET + 1] != 0x43 || p0[OVL_PASS_UNSET + 2] != 0x04
+        || memcmp(rp, OVL_RPASS_BYTES, sizeof OVL_RPASS_BYTES))
+        { Log("ERROR overlay: the item pass's bytes differ - items left out of a frame lose their pictures"); return; }
+    unsigned char *rend = a + 14 + *(int *)(a + 10), *rend2 = g + 14 + *(int *)(g + 10);
+    if (rend != rend2) { Log("ERROR overlay: the item pass calls two renderers - not changed"); return; }
+    void **vt = *(void ***)rend;
+    if (!vt || memcmp(vt[0x60 / 8], OVL_ALIVE_BYTES, sizeof OVL_ALIVE_BYTES)) { Log("ERROR overlay: the overlay renderer isn't the one read - items left out of a frame lose their pictures"); return; }
+    if (!(g_tfeFeat & FEAT_OVERLAY)) { Log("overlay: the destroy fix is off, so items left out of a frame lose their pictures as before"); return; }
+    g_ovlRend = rend;
+    unsigned char *next = p0 + OVL_PASS_NEXT, *fresh = p0 + OVL_PASS_NEW, *unset = p0 + OVL_PASS_UNSET;
+    unsigned char *skip = rp + 11 + *(int *)(rp + 7), *drawIt = rp + 11;
+    // the renderer's draw loop first: a marked entry is skipped (nothing is marked until the item pass is changed)
+    unsigned char *t = CaveOpen(rp, 40), *p = t;
+    if (!t) return;
+    memcpy(p, OVL_RPASS_BYTES, 5); p += 5;                                          // cmp byte [rsi+rbp+30h], 0
+    *p++ = 0x0F; *p++ = 0x84; *(int *)p = (int)(skip - (p + 4)); p += 4;           // je <next>
+    *p++ = 0x80; *p++ = 0x7C; *p++ = 0x2E; *p++ = OVL_HIDDEN; *p++ = 0x00;         // cmp byte [rsi+rbp+34h], 0
+    *p++ = 0x0F; *p++ = 0x85; *(int *)p = (int)(skip - (p + 4)); p += 4;           // jne <next>: hidden
+    *p++ = 0xE9; *(int *)p = (int)(drawIt - (p + 4)); p += 4;                       // jmp back
+    CaveClose(t, p);
+    if (!WriteJump(rp, t, 11, "overlay (kept items: the renderer's loop)")) return;
+    // the new entry: free entries' marks cleared first (then the two instructions it replaces)
+    unsigned char *t3 = CaveOpen(fresh, 40);
+    if (!t3) return;
+    p = t3;
+    *p++ = 0x48; *p++ = 0xB8; *(void **)p = (void *)OvlFresh; p += 8;              // mov rax, OvlFresh
+    *p++ = 0xFF; *p++ = 0xD0;                                                       // call rax
+    memcpy(p, OVL_PASS_FRESH, sizeof OVL_PASS_FRESH); p += sizeof OVL_PASS_FRESH;   // movsxd rax,edi / lea r8,[rsi+4]
+    *p++ = 0xE9; *(int *)p = (int)((fresh + sizeof OVL_PASS_FRESH) - (p + 4)); p += 4;   // jmp back
+    CaveClose(t3, p);
+    if (!WriteJump(fresh, t3, sizeof OVL_PASS_FRESH, "overlay (kept items: a new entry)")) return;
+    // drawn: the alive check, the mark cleared (edx = the handle)
+    unsigned char *t1 = CaveOpen(a, 40);
+    if (!t1) return;
+    p = t1;
+    *p++ = 0x8B; *p++ = 0xCA;                                                       // mov ecx, edx
+    *p++ = 0x48; *p++ = 0xB8; *(void **)p = (void *)OvlShow; p += 8;               // mov rax, OvlShow
+    *p++ = 0xFF; *p++ = 0xD0;                                                       // call rax (the pass's frame: aligned, home space)
+    *p++ = 0x85; *p++ = 0xC0;                                                       // test eax, eax
+    *p++ = 0x0F; *p++ = 0x84; *(int *)p = (int)(fresh - (p + 4)); p += 4;          // jz <a new entry>
+    *p++ = 0xE9; *(int *)p = (int)(next - (p + 4)); p += 4;                         // jmp <next item>
+    CaveClose(t1, p);
+    // not drawn: kept and marked, or released the game's way
+    unsigned char *t2 = CaveOpen(g, 40);
+    if (!t2) return;
+    p = t2;
+    *p++ = 0x8B; *p++ = 0xCA;                                                       // mov ecx, edx
+    *p++ = 0x48; *p++ = 0xB8; *(void **)p = (void *)OvlHide; p += 8;               // mov rax, OvlHide
+    *p++ = 0xFF; *p++ = 0xD0;                                                       // call rax
+    *p++ = 0x85; *p++ = 0xC0;                                                       // test eax, eax
+    *p++ = 0x0F; *p++ = 0x84; *(int *)p = (int)(unset - (p + 4)); p += 4;          // jz <handle -1>
+    *p++ = 0xE9; *(int *)p = (int)(next - (p + 4)); p += 4;                         // jmp <next item>
+    CaveClose(t2, p);
+    // the drawn side first: if the other write fails, nothing gets marked and the clearing does no harm
+    if (!WriteJump(a, t1, 14, "overlay (kept items: drawn)") || !WriteJump(g, t2, 14, "overlay (kept items: not drawn)")) {
+        Log("ERROR overlay: the item pass couldn't be changed - items left out of a frame lose their pictures");
+        return;
+    }
+    Log("overlay: items left out of a frame keep their pictures (renderer %p)", g_ovlRend);
+    InterlockedOr(&g_tfeFeat, FEAT_OVL_KEEP);
 }
 
 // --- overlay pictures past 15 a frame (v61) ---------------------------------------------------------------------------
@@ -1682,12 +1808,12 @@ static int SettingsStateText(char *body, size_t bn)
         "return { version = \"%s\", file = %s, chain = %s,\n"
         "  shopSort = %d, shopSortBy = \"%s\", shopRows = \"%s\", shopOrder = %s, shopBoxes = %d, shopRibbon = %d, shopItems = %s,\n"
         "  unsaved = %s, plugins = { %s }, families = { %s },\n"
-        "  feat = { pictures = %s, overlay = %s, icons = %s, lists = %s, menu = %s, lua = %s, ext = %s, items = %s, frame = %s, bitmaps = %s } }\n",
+        "  feat = { pictures = %s, overlay = %s, icons = %s, lists = %s, menu = %s, lua = %s, ext = %s, items = %s, frame = %s, bitmaps = %s, keep = %s } }\n",
         TFE_VERSION, fileQ, chainQ, EngineSettingInt("shopSort", 1) ? 1 : 0, g_ssByPrice ? "price" : "campaign", rows, ord, g_stBoxes ? 1 : 0, g_stRibbon ? 1 : 0, itemsQ,
         g_tsUnsaved ? "true" : "false", plug, fams,
         (f & FEAT_PICTURES) ? "true" : "false", (f & FEAT_OVERLAY) ? "true" : "false", (f & FEAT_ICONS) ? "true" : "false",
         (f & FEAT_LISTS) ? "true" : "false", (f & FEAT_MENU) ? "true" : "false", (f & FEAT_LUA) ? "true" : "false",
-        (f & FEAT_EXT) ? "true" : "false", (f & FEAT_OVL_ITEMS) ? "true" : "false", (f & FEAT_OVL_FRAME) ? "true" : "false", (f & FEAT_OVL_BITMAPS) ? "true" : "false");
+        (f & FEAT_EXT) ? "true" : "false", (f & FEAT_OVL_ITEMS) ? "true" : "false", (f & FEAT_OVL_FRAME) ? "true" : "false", (f & FEAT_OVL_BITMAPS) ? "true" : "false", (f & FEAT_OVL_KEEP) ? "true" : "false");
     return n > 0;
 }
 // --- Settings the mods and plugins declare (v59): the settings page's Mods tab ---------------------------------------------
@@ -2337,6 +2463,7 @@ static void EngineFeatures(void)
     InstallOverlayItems(img);        // v60
     InstallOverlayFrame(img);        // v61
     InstallOverlayBitmaps(img);      // v62
+    InstallOverlayKeep(img);         // v64
     InstallShopIconFix(img);         // v48
     InstallShopSort(img);            // v49
     InstallMenuFiles(img);           // v50

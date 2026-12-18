@@ -22,6 +22,8 @@ enum {
     TFE_SIG_RVA_OVL_DESTROY_ZERO,
     TFE_SIG_RVA_OVL_CREATE,
     TFE_SIG_RVA_OVL_GETBITMAP,
+    TFE_SIG_RVA_OVL_PASS,
+    TFE_SIG_RVA_OVL_RPASS,
     TFE_SIG_RVA_HW2D_TARGET,
     TFE_SIG_RVA_HW2D_FLUSH_CALL,
     TFE_SIG_RVA_HW2D_RESET,
@@ -62,6 +64,8 @@ static const SigDef g_tfeSigDefs[TFE_SIG_COUNT] = {
     { "RVA_OVL_DESTROY_ZERO", 0, 0, 15, "0F 11 44 37 10 0F 11 44 37 20 0F 11 44 37 30 48 89 44 37 40", 0, 0, 0, 0, 0, 0, 0x45205Fu, 0, 0x45206Eu },
     { "RVA_OVL_CREATE", 0, 0, 0, "8B 1D ?? ?? ?? ?? 45 33 F6 41 8B F9 83 FB 40 0F 8D ?? ?? ?? ??", 0, 0, 0, 0, 0, 0, 0x45194Cu, 0, 0x45194Cu },
     { "RVA_OVL_GETBITMAP", 0, 0, 0, "4C 8D 3D ?? ?? ?? ?? 8B 3D ?? ?? ?? ?? 85 FF 7E 13", 0, 0, 0, 0, 0, 0, 0x45134Bu, 0, 0x45134Bu },
+    { "RVA_OVL_PASS", 0, 0, 0, "8B 53 04 39 2B 74 46 89 2B 83 FA FF 74 15 48 8B 05 ?? ?? ?? ??", 0, 0, 0, 0, 0, 0, 0x452DF7u, 0, 0x452DF7u },
+    { "RVA_OVL_RPASS", 0, 0, 0, "80 7C 2E 30 00 0F 84 ?? ?? ?? ?? 48 8B 04 2E F6 40 12 40", 0, 0, 0, 0, 0, 0, 0x33AD3Bu, 0, 0x33AD3Bu },
     { "RVA_HW2D_TARGET", 0, 0, 0, "4C 8B C9 45 33 C0 48 63 89 24 0E 00 00 85 C9 7E 14", 0, 0, 0, 0, 0, 0, 0x347170u, 0, 0x347170u },
     { "RVA_HW2D_FLUSH_CALL", 0, 0, 0, "48 8B 01 48 8B 15 ?? ?? ?? ?? FF 90 18 01 00 00", 0, 0, 0, 0, 0, 0, 0x16010Bu, 0, 0x16010Bu },
     { "RVA_HW2D_RESET", 0, 0, 0, "45 33 D2 48 8B D1 44 89 51 10 45 8B C2 45 8B CA", 0, 0, 0, 0, 0, 0, 0x346AB0u, 0, 0x346AB0u },
@@ -96,6 +100,8 @@ static unsigned g_tfeSigRva[TFE_SIG_COUNT];
 #define RVA_OVL_DESTROY_ZERO (g_tfeSigRva[TFE_SIG_RVA_OVL_DESTROY_ZERO])
 #define RVA_OVL_CREATE (g_tfeSigRva[TFE_SIG_RVA_OVL_CREATE])
 #define RVA_OVL_GETBITMAP (g_tfeSigRva[TFE_SIG_RVA_OVL_GETBITMAP])
+#define RVA_OVL_PASS (g_tfeSigRva[TFE_SIG_RVA_OVL_PASS])
+#define RVA_OVL_RPASS (g_tfeSigRva[TFE_SIG_RVA_OVL_RPASS])
 #define RVA_HW2D_TARGET (g_tfeSigRva[TFE_SIG_RVA_HW2D_TARGET])
 #define RVA_HW2D_FLUSH_CALL (g_tfeSigRva[TFE_SIG_RVA_HW2D_FLUSH_CALL])
 #define RVA_HW2D_RESET (g_tfeSigRva[TFE_SIG_RVA_HW2D_RESET])

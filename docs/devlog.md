@@ -224,6 +224,42 @@ overlay items" (FEAT_OVL_ITEMS).
   names the feature.
 - Final pass (etest -Tag fin, the engine step: the Engine tab's "256 overlay items" row on; ovmany om3: 150 items); 0 ERROR.
 
+### Overlay items keep their pictures when a frame skips them (v64; 18 December 2026, still 1.6.0)
+
+Two overlay problems from the notes on scripting the HUD were looked at with a test mod (tfovq: five items of 16x16 shown at
+60x60; A made in DrawHUD; C sized once and D sized every frame, both left out of the drawing for a while; B and E drawn
+every frame):
+- "Items made in DrawHUD never show" doesn't happen in this game version: A shows, with and without the engine (q0, q1).
+  Probably the 15 pictures a frame (v61) back then. Nothing changed.
+- An item left out of one frame or more never showed again, with or without a size set every frame (q0, q1). After the
+  DrawTOverlay handlers the item pass (RVA_OVL_PASS, in 0x452CC0) releases the renderer entry of every item not drawn
+  (vt+0x20, 0x33A910), which frees the item's texture (0x3653A0) - the only copy of what was drawn into it - and makes a
+  new entry when it is drawn again, sized from the picture (the item's descriptor never gets the size flag 0x10).
+Fix: an item left out keeps its renderer entry, marked hidden in a byte of the entry nothing else uses (+0x34; the
+renderer's create zeroes a new entry's +0x30..+0x37 but not a reused one's, see the review), and the renderer's draw loop (RVA_OVL_RPASS, 0x33AD3B) skips marked entries;
+drawn again, the mark goes. The pass's drawn branch does the alive check itself (the renderer's vt+0x60, whose bytes are
+checked at first use) and clears the mark; the not-drawn branch marks instead of releasing. Begin/End, Destroy and the
+setters see an ordinary item (Destroy releases the entry and frees the texture as before). With the renderer's code not
+the one read, both fall back to the game's calls. The drawn side is written first. Engine tab row "Overlay items keep
+pictures" (FEAT_OVL_KEEP).
+- Offline (scratchpad mx/kp_test.c, both builds): the three detours decoded, OvlShow/OvlHide on a fake renderer whose
+  vt+0x60 is the real bytes (kept, shown again, entries not in use, the fallback when it isn't recognised); 0 failed.
+- In the game: q2 (skipped 1 s: C and D back, C at 60x60 with its size set once), q3 (skipped 9 s: both hidden in the
+  first picture, back in the next two); ovmany kp1 (150 in one frame, a destroy and remake), ovbmp kp2, etest kp3; 0 ERROR.
+- Review (subagent; every user of the renderer, .text scanned for RIP references, vector growth, both builds): +0x34 is
+  used by nothing else, the caves are right. Fixed: (1) the renderer reuses a freed entry without zeroing it, so a mark
+  could carry over to a new item for a frame: before the pass makes a new entry (OvlFresh, on the pass's new-entry path
+  itself, which items take after the game releases all entries) free entries lose their marks; (2) it needs the destroy
+  fix (v47; without it a destroyed slot keeps handle 0 and would keep entry 0 hidden): installed only with it; (3) the
+  renderer is static data with its vtable set at load, so its check runs at install and the fix stays out when it isn't
+  recognised (no fallback at first use). Noted: an item never drawn again keeps its texture until destroyed.
+- Found on the way (not changed): opening the pause menu runs the game view's teardown (0x433970, from a game-mode
+  handler at 0x4426CB), which releases every item's entry along with much other graphics state; every item, drawn each
+  frame or not, comes back empty, with or without the engine (runs qm0, qm1, qm2). That is why some HUD mods remake their
+  items after every menu. Keeping items through it would mean keeping textures through that teardown: not attempted.
+- Re-run after the fixes: kp_test, bm_test, hw_test both builds 0 failed; q4 (hidden during the skip, back at full size),
+  qm2, ovmany kp4, etest kp5; 0 ERROR.
+
 ### Another mod's dxgi.dll after this one; Smart App Control (v63; 18 December 2026, still 1.6.0)
 
 ReShade, Luma and Malya03's mouse fix also have to be dxgi.dll (community scan, 18 December 2026), and the engine's exports

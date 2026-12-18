@@ -43,7 +43,8 @@ WHAT IT DOES
   mod's picture, a mod's HUD icon no longer blanks another's picture when it
   is removed, mods' scripts can show 256 overlay items (HUD icons and the
   like) instead of 64, all with their pictures even when many are made at
-  once, and load 1024 different pictures instead of 128, shop rows scrolled in with the mouse wheel get their pictures,
+  once, and load 1024 different pictures instead of 128; an item a mod
+  stops drawing for a while keeps its picture, shop rows scrolled in with the mouse wheel get their pictures,
   and the shop's lists are sorted by type, then in the order the campaign
   first offers each item.
 
