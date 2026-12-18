@@ -630,7 +630,7 @@ static void SettingsStateWrite(void)
     char body[4096];
     int n = _snprintf_s(body, sizeof body, _TRUNCATE,
         "-- written by Taffer's Engine (dxgi.dll) for its settings page; the settings themselves are in tfengine.txt\r\n"
-        "tfengine = { version = %d, file = %s,\r\n"
+        "tfengine = { version = \"%s\", file = %s,\r\n"
         "  shopSort = %d, shopOrder = %s, shopBoxes = %d, shopRibbon = %d, shopItems = %s,\r\n"
         "  unsaved = %s,\r\n"
         "  feat = { pictures = %s, overlay = %s, icons = %s, lists = %s, menu = %s, cmds = %s } }\r\n",

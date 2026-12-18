@@ -96,7 +96,7 @@ function tfe.render()
     local rows, help
     if st == nil then
         rows = '<tfe_sethead>Taffer\'s Engine</tfe_sethead>'
-            .. '<tfe_note>The engine part of Taffer\'s Engine (dxgi.dll in the game folder, version 52 or later) isn\'t running, so these settings can\'t be shown or changed.</tfe_note>'
+            .. '<tfe_note>Taffer\'s Engine\'s dxgi.dll (1.0.0 or later, in the game folder) isn\'t running, so these settings can\'t be shown or changed.</tfe_note>'
         help = ""
     elseif tfe.tab == "shop" then
         local can = st.feat ~= nil and st.feat.cmds and st.feat.lists
@@ -121,7 +121,7 @@ function tfe.render()
     else
         local f = st.feat or {}
         local function on(v) return v and "On" or "Off" end
-        rows = '<tfe_sethead>What dxgi.dll version ' .. esc(st.version) .. ' does in this game</tfe_sethead>'
+        rows = '<tfe_sethead>What Taffer\'s Engine ' .. esc(st.version) .. ' does in this game</tfe_sethead>'
             .. row("pictures", "Mods page pictures", on(f.pictures), false)
             .. row("overlay", "Overlay picture fix", on(f.overlay), false)
             .. row("icons", "Shop icons after a scroll", on(f.icons), false)

@@ -1,4 +1,4 @@
-TAFFER'S ENGINE  0.2.0
+TAFFER'S ENGINE  1.0.0
 ======================
 
 WHAT IT DOES
@@ -30,9 +30,9 @@ WHAT IT DOES
   first offers each item.
 
 KNOWN LIMITATIONS
-  - Needs dxgi.dll version 52 or later in the game folder. Without it the
-    shop and the Extras page are the game's own, and the settings page says
-    it can't read the settings.
+  - Needs the dxgi.dll from Taffer's Engine 1.0.0 or later in the game
+    folder (Taffer's Co-op's download includes it). Without it the shop and
+    the Extras page are the game's own.
   - This mod's shop and Extras pages replace the game's. A fan mission's
     own versions of those two pages don't show while it is enabled.
 
@@ -63,4 +63,4 @@ Problems? dxgi.dll's log is in
   co-op off only when a file called tfcoop_debug.txt is in that folder).
   Its lines start with "menu files", "shop" and "settings page".
 
-by Taffer - version 0.2.0
+by Taffer - version 1.0.0

@@ -1,4 +1,4 @@
-// tfe_main.c: Taffer's Engine on its own - dxgi.dll without Taffer's Co-op (v53). Build:
+// tfe_main.c: Taffer's Engine on its own - dxgi.dll without Taffer's Co-op (1.0.0). Build:
 //   cl /nologo /O2 /W3 /LD tfe_main.c /Fe:dxgi.dll /link /NOLOGO
 // The same engine files as the co-op build (tfe_core.c: dxgi exports, log, addresses, code patches, services, commands,
 // settings; tfe_fixes.c: the engine features), no network code. Its log is tfengine_<process id>.log in the game's
@@ -24,7 +24,7 @@ BOOL WINAPI DllMain(HINSTANCE inst, DWORD reason, LPVOID reserved)
         EngineInit(inst);
         OpenLog();
         g_verbose = FlagFile("tfengine_debug.txt");
-        Log("Taffer's Engine dxgi.dll v%d loaded, image base %p", TFE_VERSION, g_exe);
+        Log("Taffer's Engine %s loaded, image base %p", TFE_VERSION, g_exe);
         Log("start-up: Saved Games folder %s", SaveDir());
         EngineFeatures();
         g_loaderPhase = 0;
