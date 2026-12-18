@@ -41,7 +41,8 @@ WHAT IT DOES
 
   dxgi.dll's other fixes work without this mod: Extras > Mods shows each
   mod's picture, a mod's HUD icon no longer blanks another's picture when it
-  is removed, shop rows scrolled in with the mouse wheel get their pictures,
+  is removed, mods' scripts can show 256 overlay items (HUD icons and the
+  like) instead of 64, shop rows scrolled in with the mouse wheel get their pictures,
   and the shop's lists are sorted by type, then in the order the campaign
   first offers each item.
 

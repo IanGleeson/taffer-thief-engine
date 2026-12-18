@@ -180,6 +180,7 @@ static const char *EngineSigFeature(const char *name)
     static const struct { const char *sig, *feature; } feat[] = {
         { "RVA_ZIP_LOAD", "the Mods-page pictures" }, { "RVA_RML_LOADTEX", "the Mods-page pictures" },
         { "RVA_OVL_DESTROY_ZERO", "the overlay destroy fix" },
+        { "RVA_OVL_CREATE", "256 overlay items" },
         { "RVA_FN_SHOP_ICON_CLAIM", "the shop icon fix" }, { "RVA_SHOP_ICON_SLOTS", "the shop icon fix" }, { "RVA_LOADOUT_DIRTY", "the shop icon fix" },
         { "RVA_FN_LOADOUT_ADD", "the shop lists" }, { "RVA_LOADOUT_LISTS", "the shop lists" }, { "RVA_FN_LOADOUT_LIST", "the shop lists" },
         { "RVA_OBJSRV_PTR", "the shop lists" }, { "RVA_SQ_INHERITS_CALL", "the shop lists" },

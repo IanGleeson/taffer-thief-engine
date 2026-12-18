@@ -22,6 +22,7 @@
 #     rows      settings page, Shop tab: Shop rows one step right (normal -> compact -> dense -> normal)
 #     mods      settings page -> the Mods tab (1.5.0): its rows; the first one right, two rows down one right, then the
 #               main menu's line from a test mod (tfsettest.kpf in the scratchpad) after the change; tfengine.txt's mod lines
+#     engine    settings page -> the Engine tab (what dxgi.dll does in this game)
 #     plugins   settings page -> the Plugins tab
 #     back      Esc back to the main menu
 #     shop      main menu -> New Game -> Lord Bafford's Manor -> its shop (no save loaded), then the log's shop lines
@@ -134,6 +135,7 @@ try {
                 "  tfengine.txt mod lines: $was"
                 "                       -> $(ModLines)"
             }
+            'engine' { Tab 2; Shot engine }
             'plugins' { Tab 3; Shot plugins }
             'back' { K esc 3 600; Shot back; $L = EngineLog; if ($L) { Select-String -Path $L.FullName -Pattern 'settings: ' | ForEach-Object { '  ' + $_.Line } } }
             'shop' {

@@ -5,7 +5,7 @@ Fixes and additions for Thief: The Dark Project Remastered that work at the engi
 ## What it does
 
 - **Extras > Mods shows each mod's picture.** The game shows its default picture for every mod in the mods folder.
-- **Script overlays stay right.** Removing one script overlay item, such as a mod's HUD icon, no longer blanks the picture of another or gives it a third item's picture.
+- **Script overlays stay right.** Removing one script overlay item, such as a mod's HUD icon, no longer blanks the picture of another or gives it a third item's picture. Mods' scripts can have 256 overlay items at once instead of the game's 64.
 - **Shop pictures after a scroll.** Shop rows scrolled into view with the mouse wheel get their item pictures.
 - **A sorted shop that mods add to.** The shop's lists are sorted by type (arrows, bombs and thrown tools, potions, tools, maps and notes, everything else), then by price (or, as a setting, in the order the campaign first offers each item). Black Market offers come right after the regular item. Mods place their own items, and add types, Black Market stand-ins and info boxes, in `tfengine/shop.json` ([docs/shop.md](docs/shop.md)).
 - **A Lua bridge for the menus.** Menu pages call `tfe_call(name, ...)` to ask the engine or a plugin for something; the settings page works this way.

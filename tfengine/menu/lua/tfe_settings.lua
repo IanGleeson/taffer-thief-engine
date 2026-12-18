@@ -44,6 +44,7 @@ local HELP = {
     order_off = "Where this type comes in the shop's lists. Turn on Sort the lists to change it.",
     pictures = "Extras > Mods shows the picture of each mod in the mods folder. Off: this game version moved the code it needs.",
     overlay = "Removing one script overlay item (a mod's HUD icon) no longer blanks or swaps another's picture. Off: this game version moved the code it needs.",
+    items = "Mods' scripts can show up to 256 overlay items (HUD icons, menus drawn in the game) at once, instead of the game's 64. Off: this game version reads the item table in a way the engine doesn't know.",
     icons = "Shop rows scrolled into view with the mouse wheel get their item pictures. Off: this game version moved the code it needs.",
     lists = "Lets the shop's lists be sorted and lets this mod's shop page mark rows. Off: this game version moved the code it needs.",
     menu = "Loads menu pages from every mod that is on in Extras > Mods, in the order of its list (this mod's shop and settings pages among them).",
@@ -244,6 +245,7 @@ function tfe.render()
         rows = '<tfe_sethead>What Taffer\'s Engine ' .. esc(st.version) .. ' does in this game</tfe_sethead>'
             .. row("pictures", "Mods page pictures", on(f.pictures), false)
             .. row("overlay", "Overlay picture fix", on(f.overlay), false)
+            .. row("items", "256 overlay items", on(f.items), false)
             .. row("icons", "Shop icons after a scroll", on(f.icons), false)
             .. row("lists", "Shop lists", on(f.lists), false)
             .. row("menu", "Menu pages from mods", on(f.menu), false)

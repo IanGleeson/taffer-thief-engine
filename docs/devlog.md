@@ -196,3 +196,31 @@ kpf mod couldn't save a setting (engine.set took the engine's keys only). docs/s
   main-menu extension; etest's new mods step, tabs now counted): the Mods tab in the fourth slot with both owners, Glow
   On -> Off and Count 2 -> 2.5 written as tfsettest.glow=0 / tfsettest.count=2.5, the test mod's page saving its own
   free-text counter (tfsettest.shows 1 -> 2) and reading the values back on the main menu; 0 ERROR.
+
+### 256 overlay items (v60; 18 December 2026, still 1.5.0)
+
+Scripts' overlay items (DarkOverlay.CreateTOverlayItem*) live in a static table of 64 slots of 0x48 bytes (count 0xF7243D8,
+slots 0xF7243E0 in 6B1C7F6F); create refuses past it ("too many created"). The renderer behind it has no cap, and every
+loop over the table runs to the count. The table can't grow in place (other variables follow it), so it moves:
+InstallOverlayItems finds create by one new pattern (RVA_OVL_CREATE: mov ebx,[count] .. cmp ebx,40h / jge), reads the
+table's address out of create's first slot store, scans .text for every instruction that addresses the old slots (RIP-
+relative with the operand's immediate length from the opcode; [r15 + rbp*8 + disp32] / [r15 + disp32], r15 = the image
+base) and needs exactly the 25 this build has (an instruction it can't read refuses it; the log names it); then a
+256-slot table near the exe (every new displacement checked to fit), the 25 displacements and the free-slot search's end
+address re-pointed, and the cap through a cave (cmp ebx, 256). A failed write undoes the others. Engine tab row "256
+overlay items" (FEAT_OVL_ITEMS).
+- Offline (scratchpad mx/ovl_test.c: the exe mapped with LoadLibraryEx, no code run): 25 references before, 0 to the old
+  table after, each pointing at the same field of the new one; the cave's compare and both jumps; the end address.
+- In the game (a test mod making 150 items, ovmany.ps1): without the engine 64 made, 86 refused (handle 63 the highest);
+  with it 150 made (handles 0-149), destroy and create again fine (a freed handle is reused only once the table is full,
+  as before).
+- Found on the way: the game turns at most about 15 new pictures into textures a frame. Items made in one frame past that
+  never get theirs and stay invisible (150 made at once: one row of 15 showed, with or without the engine); made 10 a
+  frame, all 150 show. That is the "about 12-15 layers render" seen in 2026-12 tests. Not changed: a mod making many
+  items should spread them over frames.
+- Review (subagent; its own disassembly of every function, byte scans of both code sections, relocations): no reference
+  missed, nothing else sized by the handle (the bitmap table's 128 cap is per bitmap). Fixed: bytes that only look like
+  an operand of an unknown opcode turned the fix off (two such spots in the old build 6B10AA78); they are skipped now and
+  the exact count stays the check (both builds pass offline); a failed undo is logged as such; the missing-pattern line
+  names the feature.
+- Final pass (etest -Tag fin, the engine step: the Engine tab's "256 overlay items" row on; ovmany om3: 150 items); 0 ERROR.
