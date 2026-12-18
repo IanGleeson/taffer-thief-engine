@@ -2369,6 +2369,15 @@ static void SettingsPageStart(void);   // v52, below
 static void *volatile g_luaL;          // v56: the Lua state tfe_call is registered in (the Lua bridge, below)
 static int LuaRegister(void);
 
+// v71 (review): the pages served with extensions this session (add: record key); 1 = key is one of them
+static int EmExtSeen(const char *key, int add)
+{
+    static char seen[64][96];
+    static int n;
+    for (int i = 0; i < n; i++) if (!_stricmp(seen[i], key)) return 1;
+    if (add && n < 64) { strcpy_s(seen[n], sizeof seen[n], key); n++; return 1; }
+    return 0;
+}
 static uintptr_t EmOpenWrap(void *self, const void *str)   // game thread (RmlUi)
 {
     static int started;
@@ -2394,9 +2403,10 @@ static uintptr_t EmOpenWrap(void *self, const void *str)   // game thread (RmlUi
         return h;
     }
     if (_stricmp(rel, "menu/lua/modscript.lua") == 0 && g_emCloseNext) return EmModscript(self, str);
-    char key[96];
-    int ext[EM_MODS], k = 0, css[EM_MODS], kc = 0;
+    char key[96] = "";
+    int ext[EM_MODS], k = 0, css[EM_MODS], kc = 0, isPage = 0;
     if (g_emCloseNext && EmPageKey(rel, key, sizeof key)) {
+        isPage = 1;
         char er[128], cr[128];
         _snprintf_s(er, sizeof er, _TRUNCATE, "menu/ext/%s.lua", key);
         _snprintf_s(cr, sizeof cr, _TRUNCATE, "menu/ext/%s.rcss", key);
@@ -2421,6 +2431,13 @@ static uintptr_t EmOpenWrap(void *self, const void *str)   // game thread (RmlUi
     if (h && g_emCloseNext && _strnicmp(rel, "menu/tpl_", 9) == 0 && !strchr(rel + 5, '/') && _stricmp(rel + strlen(rel) - 4, ".rml") == 0) {   // v71
         uintptr_t th = EmTemplate(self, h, rel);
         h = th ? th : (from >= 0 ? EmModOpen(self, from, rel) : g_emNext(self, str));
+    }
+    // v71 (review): a page that had extensions earlier this session, served without any now (their mods switched off), still
+    // gets the helper: its handlers are reset, and a template's call (tfe_ext.fire_tpl) doesn't run the old ones
+    int had = isPage && EmExtSeen(key, k || kc);
+    if (h && !k && !kc && had) {
+        uintptr_t eh = EmExtended(self, h, key, ext, 0, css, 0);
+        h = eh ? eh : (from >= 0 ? EmModOpen(self, from, rel) : g_emNext(self, str));
     }
     if (h && (k || kc)) {
         char who[512] = "", whoc[512] = "";
@@ -3090,6 +3107,30 @@ static int LuaDispatch(int argc, const char *const *argv, char *out, size_t on)
         if (QuestExists(q, argv[1])) { _snprintf_s(out, on, _TRUNCATE, "%d", QuestGet(q, argv[1])); r = 1; }
         QuestRelease(q);
         return r;
+    }
+    if (!_stricmp(name, "quest.list")) {   // v70 (review): every quest value whose name starts with prefix, "name value" a line
+        const char *pre = argc >= 2 && argv[1] ? argv[1] : "";
+        size_t pl = strlen(pre), o = 0;
+        void **q = QuestIface();
+        if (!q) return 0;
+        typedef void **(*IterFn)(void *, int);
+        typedef int (*ItIntFn)(void *);
+        typedef const char *(*ItStrFn)(void *);
+        typedef void (*ItNextFn)(void *);
+        for (int type = 0; type < 2; type++) {   // the mission's, then the campaign's (quest_data_list's calls, 0x46C2E0)
+            void **it = ((IterFn)(*(void ***)q)[0x40 / 8])(q, type);
+            for (int guard = 0; it && guard < 100000 && !((ItIntFn)(*(void ***)it)[0x18 / 8])(it); guard++) {
+                const char *nm = ((ItStrFn)(*(void ***)it)[0x28 / 8])(it);
+                int v = ((ItIntFn)(*(void ***)it)[0x30 / 8])(it);
+                if (nm && _strnicmp(nm, pre, pl) == 0 && !strpbrk(nm, " \r\n")) {
+                    int k = _snprintf_s(out + o, on - o, _TRUNCATE, "%s %d\n", nm, v);
+                    if (k > 0) o += (size_t)k;
+                }
+                ((ItNextFn)(*(void ***)it)[0x20 / 8])(it);
+            }
+        }
+        QuestRelease(q);
+        return 1;
     }
     if (!_stricmp(name, "engine.set")) {
         if (argc < 3 || !argv[1] || !argv[2]) { strcpy_s(out, on, "engine.set needs a key and a value"); return 1; }

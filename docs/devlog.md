@@ -224,6 +224,22 @@ overlay items" (FEAT_OVL_ITEMS).
   names the feature.
 - Final pass (etest -Tag fin, the engine step: the Engine tab's "256 overlay items" row on; ovmany om3: 150 items); 0 ERROR.
 
+### 1.8.0 review fixes (18 December 2026)
+
+Subagent review of v70 / v71 (the clamp cave, quest.get, EmTemplate and the EmBodyAttrs refactor confirmed). Fixed:
+- Every page on the menu or dialog template runs gscript.lua again (gscript = {}), so the map's cycle_map wrapper was lost
+  after Save, Load, Options or a dialog over the map. tfe_map.wrap() (once per gscript table, its mark) now runs when the
+  file loads, on each show (load and show on the briefing's), and from tfengine.kpf's new menu/lua/modscript.lua (dialogs
+  load it after gscript.lua).
+- With the clamp patch off (a moved game), a listed page outside the range was set, clamped back and stuck paging forward:
+  the Lua asks engine.state once for feat.mappages and then lists only the game's range (reordered, hidden).
+- v71: a page that had extensions earlier this session but none now (their mods switched off) still gets the helper
+  (EmExtSeen), so its old handlers are reset and fire_tpl can't run them.
+- The page scan stopped at 31: tfe_call("quest.list", prefix) returns every tfe_map_ value in one call (the quest
+  service's Iter(type) / Done / Name / Value / Next, as quest_data_list 0x46C2E0 uses them), so any page number works.
+- Offline (scratchpad maplua_test.lua with the Lua 5.4 interpreter and a stand-in game): nothing set, orders, hidden,
+  page 40, re-wrap on show and from modscript, idempotent wrap, the unpatched case; 11/11.
+
 ### Page extensions on template pages (v71; 18 December 2026, still 1.8.0)
 
 A page built on a template whose body has its own onload / onshow (tpl_sim: onshow, the pause menu's sim_goals and

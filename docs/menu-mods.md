@@ -48,6 +48,7 @@ The menus' Lua has one function from the engine, `tfe_call(name, ...)`, with tex
 - `tfe_call("engine.modsettings")`: Lua source of the settings mods and plugins declare (1.5.0).
 - `tfe_call("shop.rows", list)`: Lua source of one of the shop's lists, `"starting"`, `"cart"` or `"wares"` (1.7.0; [shop.md](shop.md)).
 - `tfe_call("quest.get", name)`: a quest value (the mission's or the campaign's) as text, `nil` when there is none (1.8.0). The menus' Lua has no other way to see what a mod's script has set.
+- `tfe_call("quest.list", prefix)`: every quest value whose name starts with `prefix`, one `name value` per line, the mission's then the campaign's (1.8.0).
 - `tfe_call("<plugin>.<name>", ...)`: a function a plugin added (docs/plugins.md), e.g. `tfe_call("hello.greet", "Garrett")`.
 
 A mod's settings, and how to put them on the settings page, are in [settings.md](settings.md).
@@ -66,7 +67,7 @@ The game's map (in the pause menu and at the briefing) shows the pages from `map
 Quest.Set("tfe_map_order_0", 150, eQuestDataType.kQuestDataMission);   // page 0 between pages 1 and 2
 ```
 
-The arrows, the gamepad triggers and the counter ("2 / 3") follow the list, and the map opens on the player's page when it is in the list (else on the first). With none of these values set, the map is the game's own. Without the engine they do nothing, so keep the game's way too when your mod has to work without it (for example lower `map_min_page` to 0 to show a page 0 first). The page itself (`intrface/miss<N>/<language>/PAGE00<n>`) is the mod's to supply, as before.
+Any page number works. Without the engine's map patch (a game version that moved its code: the Engine tab shows "Map pages in any order" off) only the pages in the game's range can be reordered or hidden. The arrows, the gamepad triggers and the counter ("2 / 3") follow the list, and the map opens on the player's page when it is in the list (else on the first). With none of these values set, the map is the game's own. Without the engine they do nothing, so keep the game's way too when your mod has to work without it (for example lower `map_min_page` to 0 to show a page 0 first). The page itself (`intrface/miss<N>/<language>/PAGE00<n>`) is the mod's to supply, as before.
 
 ## Checking it
 

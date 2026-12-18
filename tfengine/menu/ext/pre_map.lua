@@ -5,14 +5,22 @@
 --   tfe_map_order_<page> = <key>   the page is listed, at that key (pages in the game's range have key page x 100)
 --   tfe_map_hide_<page> = 1        the page isn't listed, even inside the game's range
 -- e.g. Quest.Set("tfe_map_order_0", 150, eQuestDataType.kQuestDataMission) puts page 0 between pages 1 and 2. With none
--- of these set, the map is the game's own. docs/menu-mods.md, "Map pages".
+-- of these set, the map is the game's own. docs/menu-mods.md, "Map pages in any order".
 tfe_map = tfe_map or {}
 local M = tfe_map
-M.prefix = ""   -- the counter's text before the numbers
+M.prefix = M.prefix or ""   -- the counter's text before the numbers
 
-local function qnum(name)
-    local v = tfe_call("quest.get", name)
-    return v ~= nil and tonumber(v) or nil
+-- the engine's map patch is in (a page outside the game's range then stays); asked once a session
+function M.patched()
+    if M.patch == nil then
+        M.patch = false
+        local src = type(tfe_call) == "function" and tfe_call("engine.state") or nil
+        local fn = src and load(src)
+        local ok, st = false, nil
+        if fn then ok, st = pcall(fn) end
+        if ok and type(st) == "table" and type(st.feat) == "table" then M.patch = st.feat.mappages == true end
+    end
+    return M.patch
 end
 
 -- the pages to show, in order ({ page, ... }), and whether a mod changed anything; nil when the engine can't tell
@@ -20,20 +28,25 @@ function M.pages()
     if type(tfe_call) ~= "function" or thief == nil or thief.map_get_page_range == nil then return nil end
     local lo, hi = thief.map_get_page_range()
     if lo == nil or hi == nil then return nil end
-    local list, custom = {}, false
-    for p = 0, math.max(31, hi) do
-        local key = qnum("tfe_map_order_" .. p)
-        local hide = qnum("tfe_map_hide_" .. p)
-        if key ~= nil or (hide ~= nil and hide ~= 0) then custom = true end
-        if not (hide ~= nil and hide ~= 0) then
-            if key ~= nil then list[#list + 1] = { p = p, k = key }
-            elseif p >= lo and p <= hi then list[#list + 1] = { p = p, k = p * 100 } end
-        end
+    local text = tfe_call("quest.list", "tfe_map_")
+    if text == nil then return nil end
+    local order, hide, custom = {}, {}, false
+    for name, v in string.gmatch(text, "(%S+) (%-?%d+)") do
+        local p = tonumber(string.match(name, "^tfe_map_order_(%d+)$") or "")
+        if p ~= nil then order[p] = tonumber(v); custom = true end
+        p = tonumber(string.match(name, "^tfe_map_hide_(%d+)$") or "")
+        if p ~= nil then hide[p] = tonumber(v) ~= 0; custom = true end
     end
+    if not custom then return {}, false end
+    local outside = M.patched()   -- without the engine's patch only the game's range can be shown (reordered, some hidden)
+    local list, seen = {}, {}
+    local function add(p, k) if not seen[p] and not hide[p] then seen[p] = true; list[#list + 1] = { p = p, k = k } end end
+    for p = lo, hi do add(p, order[p] or p * 100) end
+    for p, k in pairs(order) do if outside and (p < lo or p > hi) then add(p, k) end end
     table.sort(list, function(a, b) if a.k ~= b.k then return a.k < b.k end return a.p < b.p end)
     local out = {}
     for i, e in ipairs(list) do out[i] = e.p end
-    return out, custom
+    return out, true
 end
 
 function M.index_of(list, page)
@@ -64,29 +77,37 @@ function M.settle()
     M.counter(list, cur)
 end
 
--- the game's page turn (the arrows, the gamepad triggers), wrapped once per gscript table (a mark on the table: a
--- reloaded gscript.lua gets wrapped again, and another mod's wrapper around ours is never wrapped a second time)
-if gscript ~= nil and gscript.cycle_map ~= nil and not gscript.tfe_map then
-    gscript.tfe_map = true
-    local game_cycle = gscript.cycle_map
-    gscript.cycle_map = function(dir)
-        local ok, list, custom = pcall(M.pages)
-        if not ok or not custom or list == nil or #list == 0 then return game_cycle(dir) end
-        local i = M.index_of(list, thief.map_get_page())
-        if i == nil then i = dir > 0 and 0 or #list + 1 end
-        i = i + dir
-        if i < 1 then i = #list elseif i > #list then i = 1 end
-        if thief.map_set_page(list[i]) then
-            thief.sfx_play("pageturn")
-            thief.map_refresh()
-        end
-        M.counter(list, list[i])
+-- one page turn through the list (game_cycle: the game's own, for a map no mod changed)
+function M.cycle(dir, game_cycle)
+    local ok, list, custom = pcall(M.pages)
+    if not ok or not custom or list == nil or #list == 0 then return game_cycle(dir) end
+    local i = M.index_of(list, thief.map_get_page())
+    if i == nil then i = dir > 0 and 0 or #list + 1 end
+    i = i + dir
+    if i < 1 then i = #list elseif i > #list then i = 1 end
+    if thief.map_set_page(list[i]) then
+        thief.sfx_play("pageturn")
+        thief.map_refresh()
+    end
+    M.counter(list, list[i])
+end
+
+-- the game's page turn (the arrows, the gamepad triggers: gscript.cycle_map, looked up when used) wrapped, once per gscript
+-- table (a mark on it). Every page on the menu or dialog template runs gscript.lua again, which makes a new table: so
+-- this runs again each time the map is shown, and from tfengine.kpf's modscript.lua (dialogs load it after gscript.lua).
+function M.wrap()
+    if gscript ~= nil and gscript.cycle_map ~= nil and not gscript.tfe_map then
+        gscript.tfe_map = true
+        local game_cycle = gscript.cycle_map
+        gscript.cycle_map = function(dir) return tfe_map.cycle(dir, game_cycle) end
     end
 end
+M.wrap()
 
 local function start(document)
     M.doc = document
     M.prefix = "$map:page "   -- this page's counter says "Page 2 / 3"
+    M.wrap()
     M.settle()
 end
 tfe_ext.on("load", start)
