@@ -46,6 +46,7 @@ local HELP = {
     overlay = "Removing one script overlay item (a mod's HUD icon) no longer blanks or swaps another's picture. Off: this game version moved the code it needs.",
     items = "Mods' scripts can show up to 256 overlay items (HUD icons, menus drawn in the game) at once, instead of the game's 64. Off: this game version reads the item table in a way the engine doesn't know.",
     bitmaps = "Mods' scripts can load up to 1024 different overlay pictures (DarkOverlay.GetBitmap) in a session, instead of the game's 128. Off: this game version reads the bitmap table in a way the engine doesn't know.",
+    chain = "Another mod that is also a dxgi.dll (ReShade, Luma, a mouse fix) works beside this one when it is renamed dxgi_chain.dll (or dxgi_reshade.dll) in the game folder, or named by dxgiChain in tfengine.txt: the game's graphics calls go on to it. Windows: no other one is set up.",
     frame = "Overlay items made or redrawn in the same moment all get their pictures; the game drew only the first 15 and left the rest blank. Off: this game version moved the code it needs.",
     icons = "Shop rows scrolled into view with the mouse wheel get their item pictures. Off: this game version moved the code it needs.",
     lists = "Lets the shop's lists be sorted and lets this mod's shop page mark rows. Off: this game version moved the code it needs.",
@@ -255,6 +256,7 @@ function tfe.render()
             .. row("menu", "Menu pages from mods", on(f.menu), false)
             .. row("ext", "Page extensions", on(f.ext), false)
             .. row("lua", "Settings page", on(f.lua), false)
+            .. row("chain", "Graphics calls go to", (st.chain and st.chain ~= "") and esc(st.chain) or "Windows", false)
             .. row("file", "Settings file", "tfengine.txt", false)
         if tfe.focus_key == "file" then
             help = esc(st.file)

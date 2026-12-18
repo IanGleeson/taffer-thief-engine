@@ -224,6 +224,36 @@ overlay items" (FEAT_OVL_ITEMS).
   names the feature.
 - Final pass (etest -Tag fin, the engine step: the Engine tab's "256 overlay items" row on; ovmany om3: 150 items); 0 ERROR.
 
+### Another mod's dxgi.dll after this one; Smart App Control (v63; 18 December 2026, still 1.6.0)
+
+ReShade, Luma and Malya03's mouse fix also have to be dxgi.dll (community scan, 18 December 2026), and the engine's exports
+were linker forwarders to C:\Windows\System32\dxgi, fixed at build time: a player could have one or the other. Now each
+export is a 16-byte jump (jmp [rip+0] and its target, in a section .tfefwd, exported under the dxgi name) that FwdInit
+aims in DllMain, after the settings and the log and before any of the game's code: at the next dxgi.dll's function when
+one is set up (dxgiChain=<file> in tfengine.txt, else dxgi_chain.dll, else dxgi_reshade.dll, the name the mouse fix
+passes on to; only a file name in the game folder), at Windows' own for a function it doesn't have or when there is none.
+A copy of the engine as the next one is refused (it exports TfeEngine, the engine's mark). The engine still loads first,
+so its patches still run before the game's code. Engine tab row "Graphics calls go to" (the file, or Windows); state
+chain = "...". READMEs: other dxgi.dll mods, and Smart App Control (it blocks unsigned DLLs: dxgi.dll and tfcoop.dll
+aren't signed; Nightdive's 1.1.2 notes say the same of some game files); co-op's READMEs point to them.
+- Offline (scratchpad chtest: host.exe imports our dxgi.dll as the game does and makes a real factory and adapter
+  through it; a fake next dxgi.dll counts and passes on): no next one, dxgi_chain.dll, dxgi_reshade.dll (each 1 call
+  through the fake, the real adapter named), a copy of the engine (refused, logged); the log lines.
+- In the game: ch0 without a next one (plays as before), ch1 with a fake dxgi_chain.dll that writes each call to a file:
+  the game's own calls went through it (CreateDXGIFactory x2, CreateDXGIFactory1 x6, CreateDXGIFactory2 x1), the game
+  played normally; etest dx2 (the Engine tab's last rows: "Graphics calls go to Windows"); 0 ERROR.
+- With the real mods (test copy, rsrun.ps1; the renderer set in kexengine.cfg for the run and put back):
+  - ReShade 6.9.0 (ReShade64.dll from its signed setup, not installed) as dxgi_chain.dll: without a ReShade.ini it
+    refuses to load (DllMain FALSE, error 1114: under a name that isn't a graphics DLL's it starts only with one, see
+    its source/dll_main.cpp); with an empty one (its installer always makes it) it hooks Windows' own d3d11/dxgi and
+    draws its banner, on Direct3D 11 (rs3) and on Vulkan (rs4); 0 ERROR.
+  - thief_mousefix 3.7 (Malya03, GitHub) as dxgi_chain.dll with ReShade as dxgi_reshade.dll (mf1): the chain of three
+    works (its log: "chained to dxgi_reshade.dll"), but the mod patches nothing ("game code differs"): it hooks the
+    RmlUi file interface's Open and Close slots (as the engine's menu route does, v50/v55) and only when they still
+    hold the game's own functions; it also matches Open's first 33 bytes, so hooking the function instead wouldn't
+    help. Alone (mf0) it is active. Not worked around (user, 18 December 2026: no special case); the READMEs say so.
+  - Luma not tried.
+
 ### 1.6.0: 1024 overlay bitmaps (v62; 18 December 2026)
 
 DarkOverlay.GetBitmap keeps the pictures it loads in a static table of 128 slots of 0x10 bytes (resource +0, picture +8;

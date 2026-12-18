@@ -30,14 +30,28 @@ A plugin is a 64-bit DLL written for Taffer's Engine, placed in `tfengine\plugin
 
 For modders: [docs/plugins.md](docs/plugins.md) explains how to write one, [tfe_api.h](tfe_api.h) is the interface (version 3), and [examples/hello](examples/hello/hello.c) is a small working plugin.
 
+## Other dxgi.dll mods
+
+Some other mods also work by being `dxgi.dll` in the game folder: ReShade, Luma, Malya03's mouse fix. Only one file can have that name, so keep this engine's and rename the other mod's to `dxgi_chain.dll`. The engine then passes the game's graphics calls on to it, and both work. A `dxgi_reshade.dll` (the name Malya03's mouse fix passes its own calls on to) is picked up too, and any other file name in the game folder can be set with `dxgiChain=<file name>` in `tfengine.txt`. The settings page's Engine tab shows where the calls go ("Graphics calls go to"), and the engine's log says so at start-up.
+
+The other mod is loaded by the engine, after it, and can't be a copy of the engine itself (the engine refuses one). Tried so far:
+
+- **ReShade 6.9.0** works as `dxgi_chain.dll`, with the game on Direct3D 11 or Vulkan. Keep the `ReShade.ini` its installer puts in the game folder: under any name other than `dxgi.dll`, ReShade starts only when that file is there.
+- **thief_mousefix 3.7** loads as `dxgi_chain.dll` and passes calls on to a `dxgi_reshade.dll` itself, but then turns itself off: it hooks the game's menu file loader, which this engine hooks too (for menu pages from mods), and it only patches a game where nobody else has. Its log says "game code differs (game updated?), nothing patched".
+- Luma hasn't been tried.
+
+## Smart App Control
+
+Windows 11's Smart App Control blocks programs and DLLs that aren't signed. This `dxgi.dll` isn't signed, and neither are plugins such as `tfcoop.dll`, so on a PC where Smart App Control is on, Windows may refuse to load them: the game then starts without the engine or doesn't start, and no `tfengine_<number>.log` is written. Nightdive's notes for game update 1.1.2 say the same about some of the game's own files. The setting is in Windows Security > App & browser control > Smart App Control. Whether to turn it off is your decision; on many Windows versions it can't be turned back on without resetting Windows.
+
 ## About dxgi.dll
 
 Windows loads a `dxgi.dll` from the game folder into the game in place of its own. It's worth knowing what this one does before you install it.
 
-- It passes everything Windows expects from `dxgi.dll` on to the system's own copy, so the game's graphics work as before.
+- It passes everything Windows expects from `dxgi.dll` on to the system's own copy (or to another mod's `dxgi.dll`, when you set one up as above), so the game's graphics work as before.
 - It changes the game only in memory while the game runs, never the game's files. It finds the places it changes by byte pattern and checks the bytes before it changes them; with a game version where one isn't found, that one fix stays off and the rest work. The settings page's Engine tab shows which are on.
 - It has no network code and uses only Windows' basic libraries (kernel32, advapi32). It writes its own files only: its log (`tfengine_<number>.log`) and settings (`tfengine.txt`) in the game's Saved Games folder, and the settings page's state in the game folder's `tfengine` folder.
-- It loads the DLLs in `tfengine\plugins` and nothing else. A plugin is code someone else wrote: what's written here applies to the engine, not to them.
+- It loads the DLLs in `tfengine\plugins`, and the other mod's `dxgi.dll` when you set one up, and nothing else. A plugin is code someone else wrote: what's written here applies to the engine, not to them.
 - All of its source is in this repository, and you can build it yourself.
 
 ## Building

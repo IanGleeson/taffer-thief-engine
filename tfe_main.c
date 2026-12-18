@@ -29,6 +29,7 @@ BOOL WINAPI DllMain(HINSTANCE inst, DWORD reason, LPVOID reserved)
         Log("Taffer's Engine %s loaded (plugin interface %d), image base %p", TFE_VERSION, TFE_API_VERSION, g_exe);
         Log("start-up: Saved Games folder %s", SaveDir());
         if (g_pathLossy) Log("ERROR start-up: a folder path has characters outside this PC's code page ('?' above) - files there can't be used");
+        FwdInit();   // v63: dxgi.dll's exports aimed (the next dxgi.dll, or Windows' own) before any of the game's code
         EngineFeatures();
         if (!(g_tfeFeat & FEAT_MENU)) {   // (review) no menu-file hook, so no TFE_EV_MENUS: plugins' commands go in when asked
             g_menusUp = 1;

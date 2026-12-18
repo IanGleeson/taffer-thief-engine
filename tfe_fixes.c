@@ -1651,12 +1651,13 @@ static void TsLuaStr(char *out, size_t n, const char *s)   // a Lua string liter
 // the state table's Lua source: "return { version = ..., feat = { ... }, plugins = { ... } }". 1 = written.
 static int SettingsStateText(char *body, size_t bn)
 {
-    char order[128], ord[160], items[1100], itemsQ[1200], file[MAX_PATH], fileQ[2 * MAX_PATH];
+    char order[128], ord[160], items[1100], itemsQ[1200], file[MAX_PATH], fileQ[2 * MAX_PATH], chainQ[2 * MAX_PATH];
     SsOrderText(order, sizeof order); TsLuaStr(ord, sizeof ord, order);
     EngineSetting("shopItems", items, sizeof items, ""); TsLuaStr(itemsQ, sizeof itemsQ, items);
     if (SaveDir()[0]) _snprintf_s(file, sizeof file, _TRUNCATE, "%s\\tfengine.txt", SaveDir());
     else strcpy_s(file, sizeof file, "(the Saved Games folder wasn't found)");
     TsLuaStr(fileQ, sizeof fileQ, file);
+    TsLuaStr(chainQ, sizeof chainQ, g_fwdChain);   // v63: "" = Windows' own dxgi.dll
     long f = g_tfeFeat;
     char plug[PLUGIN_MAX * 260]; size_t po = 0;   // v54: { file, title, version, on } per plugin
     plug[0] = 0;
@@ -1678,11 +1679,11 @@ static int SettingsStateText(char *body, size_t bn)
         fo += (size_t)k;
     }
     int n = _snprintf_s(body, bn, _TRUNCATE,
-        "return { version = \"%s\", file = %s,\n"
+        "return { version = \"%s\", file = %s, chain = %s,\n"
         "  shopSort = %d, shopSortBy = \"%s\", shopRows = \"%s\", shopOrder = %s, shopBoxes = %d, shopRibbon = %d, shopItems = %s,\n"
         "  unsaved = %s, plugins = { %s }, families = { %s },\n"
         "  feat = { pictures = %s, overlay = %s, icons = %s, lists = %s, menu = %s, lua = %s, ext = %s, items = %s, frame = %s, bitmaps = %s } }\n",
-        TFE_VERSION, fileQ, EngineSettingInt("shopSort", 1) ? 1 : 0, g_ssByPrice ? "price" : "campaign", rows, ord, g_stBoxes ? 1 : 0, g_stRibbon ? 1 : 0, itemsQ,
+        TFE_VERSION, fileQ, chainQ, EngineSettingInt("shopSort", 1) ? 1 : 0, g_ssByPrice ? "price" : "campaign", rows, ord, g_stBoxes ? 1 : 0, g_stRibbon ? 1 : 0, itemsQ,
         g_tsUnsaved ? "true" : "false", plug, fams,
         (f & FEAT_PICTURES) ? "true" : "false", (f & FEAT_OVERLAY) ? "true" : "false", (f & FEAT_ICONS) ? "true" : "false",
         (f & FEAT_LISTS) ? "true" : "false", (f & FEAT_MENU) ? "true" : "false", (f & FEAT_LUA) ? "true" : "false",

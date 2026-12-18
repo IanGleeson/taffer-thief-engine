@@ -51,6 +51,11 @@ KNOWN LIMITATIONS
   - Needs the dxgi.dll from Taffer's Engine 1.5.0 or later in the game
     folder (Taffer's Co-op's download includes it). Without it the shop and
     the Extras page are the game's own.
+  - Windows 11's Smart App Control blocks DLLs that aren't signed, and
+    dxgi.dll isn't. With it on, Windows may refuse to load dxgi.dll: the
+    game then starts without it or doesn't start. The setting is in Windows
+    Security > App & browser control > Smart App Control; on many Windows
+    versions it can't be turned back on once it is off.
   - This mod's shop page replaces the game's: a fan mission's or another
     mod's own shop page doesn't show while it is enabled (a mod listed
     above it in Extras > Mods wins). Its Extras link is added to whichever
@@ -73,6 +78,10 @@ SETTINGS
     shopRibbon=1      the Black Market ribbon
     shopRows=compact  the shop rows' height: normal (the game's), compact
                       (the default, about 11 rows) or dense (about 13)
+    dxgiChain=        another mod's dxgi.dll, renamed, that the game's
+                      graphics calls go on to (a file name in the game
+                      folder); without it dxgi_chain.dll, then
+                      dxgi_reshade.dll, are used when there
   Other mods' and plugins' settings are in the same file as
   <mod>.<key>=<value> lines, e.g. hello.loud=1.
 
@@ -87,6 +96,18 @@ PLUGINS
   DLL. For modders: tfe_api.h and docs/plugins.md in the engine's
   repository (taffer-thief-engine on GitHub) describe the interface, and
   examples/hello is a small working plugin.
+
+OTHER DXGI.DLL MODS
+  ReShade, Luma, Malya03's mouse fix and others also have to be dxgi.dll in
+  the game folder, and only one file can have that name. Keep Taffer's
+  Engine's and rename the other mod's to dxgi_chain.dll: the engine passes
+  the game's graphics calls on to it and both work. The Engine tab of the
+  settings page shows where they go ("Graphics calls go to").
+  - ReShade 6.9.0 works this way (Direct3D 11 or Vulkan). Keep the
+    ReShade.ini its installer makes: renamed, ReShade starts only with it.
+  - thief_mousefix 3.7 loads but turns itself off ("nothing patched" in
+    its log): it and this engine both hook the game's menu file loader.
+  - Luma hasn't been tried.
 
 INSTALLING
   Put tfengine.kpf in the game's "mods" folder, open Extras > Mods, select

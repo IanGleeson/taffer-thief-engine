@@ -20,27 +20,28 @@
 #include "tfe_api.h"
 
 #pragma comment(lib, "advapi32.lib")   // v53: SaveDir reads the Saved Games folder from the registry (the engine-only build links it too)
-#define FWD(name) __pragma(comment(linker, "/export:" #name "=C:\\Windows\\System32\\dxgi." #name))
-FWD(ApplyCompatResolutionQuirking)
-FWD(CompatString)
-FWD(CompatValue)
-FWD(CreateDXGIFactory)
-FWD(CreateDXGIFactory1)
-FWD(CreateDXGIFactory2)
-FWD(DXGID3D10CreateDevice)
-FWD(DXGID3D10CreateLayeredDevice)
-FWD(DXGID3D10GetLayeredDeviceSize)
-FWD(DXGID3D10RegisterLayers)
-FWD(DXGIDeclareAdapterRemovalSupport)
-FWD(DXGIDisableVBlankVirtualization)
-FWD(DXGIDumpJournal)
-FWD(DXGIGetDebugInterface1)
-FWD(DXGIReportAdapterConfiguration)
-FWD(PIXBeginCapture)
-FWD(PIXEndCapture)
-FWD(PIXGetCaptureState)
-FWD(SetAppCompatStringPointer)
-FWD(UpdateHMDEmulationStatus)
+// dxgi.dll's exports (v63): each is a jump the engine aims at start-up (FwdInit, before any of the game's code), at another
+// dxgi.dll's function when one is set up (ReShade, Luma, a mouse fix: mods that also have to be dxgi.dll, renamed - the
+// setting dxgiChain, else dxgi_chain.dll, else dxgi_reshade.dll in the game folder) and at Windows' own otherwise, or for a
+// function the other one doesn't have. Until v62 they were linker forwarders to C:\Windows\System32\dxgi.dll.
+#define FWD_LIST(X) X(ApplyCompatResolutionQuirking) X(CompatString) X(CompatValue) X(CreateDXGIFactory) X(CreateDXGIFactory1) \
+    X(CreateDXGIFactory2) X(DXGID3D10CreateDevice) X(DXGID3D10CreateLayeredDevice) X(DXGID3D10GetLayeredDeviceSize) \
+    X(DXGID3D10RegisterLayers) X(DXGIDeclareAdapterRemovalSupport) X(DXGIDisableVBlankVirtualization) X(DXGIDumpJournal) \
+    X(DXGIGetDebugInterface1) X(DXGIReportAdapterConfiguration) X(PIXBeginCapture) X(PIXEndCapture) X(PIXGetCaptureState) \
+    X(SetAppCompatStringPointer) X(UpdateHMDEmulationStatus)
+#pragma section(".tfefwd", read, execute)
+// jmp [rip + 0] / the target (8 bytes) / 2 bytes of padding
+#define FWD_THUNK(name) __declspec(allocate(".tfefwd")) unsigned char tfe_fwd_##name[16] = { 0xFF, 0x25, 0, 0, 0, 0 }; \
+    __pragma(comment(linker, "/export:" #name "=tfe_fwd_" #name))
+FWD_LIST(FWD_THUNK)
+#define FWD_NAME(name) #name,
+#define FWD_ADDR(name) tfe_fwd_##name,
+static const char *const g_fwdName[] = { FWD_LIST(FWD_NAME) };
+static unsigned char *const g_fwdThunk[] = { FWD_LIST(FWD_ADDR) };
+#define FWD_N ((int)(sizeof g_fwdName / sizeof g_fwdName[0]))
+// The engine's mark: a dxgi.dll that has it is a Taffer's Engine (a copy of this one renamed as the next in line would call
+// itself for ever).
+__declspec(dllexport) const char *TfeEngine(void);
 
 // The plugin's record (tfe_api.h: TfePlugin). The engine has one of its own, the owner of its code changes.
 typedef struct TfeLog TfeLog;
@@ -830,6 +831,57 @@ static int EngineSettingInt(const char *key, int def)
     if (!_stricmp(v, "true") || !_stricmp(v, "on") || !_stricmp(v, "yes")) return 1;
     if (!_stricmp(v, "false") || !_stricmp(v, "off") || !_stricmp(v, "no")) return 0;
     return atoi(v);
+}
+
+// --- the next dxgi.dll (v63) ---------------------------------------------------------------------------------------
+// FwdInit aims dxgi.dll's exports (FWD_LIST at the top): DllMain, after the settings and the log, before the game's code.
+static char g_fwdChain[MAX_PATH];   // the next dxgi.dll's file name; "" = Windows' own
+static int g_fwdFromChain;          // the functions it has (the rest go to Windows' dxgi.dll)
+__declspec(dllexport) const char *TfeEngine(void) { return TFE_VERSION; }
+static long FwdMissing(void) { return (long)0x887A0004; }   // DXGI_ERROR_UNSUPPORTED: in neither dxgi.dll
+static HMODULE FwdNext(const char *file, int named)   // file in the game folder, loaded; NULL: not there or not usable
+{
+    if (!file[0]) return NULL;
+    if (strpbrk(file, "\\/:")) { Log("ERROR dxgi: dxgiChain=%s - only a file name in the game folder can be used", file); return NULL; }
+    char path[2 * MAX_PATH];
+    _snprintf_s(path, sizeof path, _TRUNCATE, "%s\\%s", g_gameDir, file);
+    if (GetFileAttributesA(path) == INVALID_FILE_ATTRIBUTES) {
+        if (named) Log("ERROR dxgi: dxgiChain=%s isn't in the game folder - the game's graphics calls go to Windows' dxgi.dll", file);
+        return NULL;
+    }
+    HMODULE m = LoadLibraryExA(path, NULL, LOAD_WITH_ALTERED_SEARCH_PATH);
+    if (!m) { Log("ERROR dxgi: %s couldn't be loaded (error %lu) - not used", file, GetLastError()); return NULL; }
+    if (GetProcAddress(m, "TfeEngine")) { Log("ERROR dxgi: %s is a copy of Taffer's Engine - not used", file); FreeLibrary(m); return NULL; }
+    return m;
+}
+static void FwdInit(void)
+{
+    WCHAR sysw[MAX_PATH];
+    UINT n = GetSystemDirectoryW(sysw, MAX_PATH - 16);
+    HMODULE sys = NULL;
+    if (n && n < MAX_PATH - 16) { wcscat_s(sysw, MAX_PATH, L"\\dxgi.dll"); sys = LoadLibraryW(sysw); }
+    if (!sys) Log("ERROR dxgi: Windows' dxgi.dll couldn't be loaded (error %lu)", GetLastError());
+    char want[MAX_PATH];
+    EngineSetting("dxgiChain", want, sizeof want, "");
+    const char *cand[3] = { want, "dxgi_chain.dll", "dxgi_reshade.dll" };
+    HMODULE next = NULL;
+    for (int i = 0; i < 3 && !next; i++)
+        if ((next = FwdNext(cand[i], i == 0)) != NULL) strcpy_s(g_fwdChain, sizeof g_fwdChain, cand[i]);
+    int missing = 0;
+    for (int i = 0; i < FWD_N; i++) {
+        void *p = next ? (void *)GetProcAddress(next, g_fwdName[i]) : NULL;
+        if (p) g_fwdFromChain++;
+        else if (sys) p = (void *)GetProcAddress(sys, g_fwdName[i]);
+        if (!p) { p = (void *)FwdMissing; missing++; }
+        DWORD old, tmp;
+        if (VirtualProtect(g_fwdThunk[i], 16, PAGE_EXECUTE_READWRITE, &old)) {
+            memcpy(g_fwdThunk[i] + 6, &p, sizeof p);
+            VirtualProtect(g_fwdThunk[i], 16, old, &tmp);
+        } else Log("ERROR dxgi: %s couldn't be set up (error %lu)", g_fwdName[i], GetLastError());
+    }
+    FlushInstructionCache(GetCurrentProcess(), NULL, 0);
+    if (next) Log("dxgi: the game's graphics calls go on to %s (%d of %d functions; the rest to Windows' dxgi.dll)", g_fwdChain, g_fwdFromChain, FWD_N);
+    if (g_verbose && missing) Log("dxgi: %d function(s) in neither dxgi.dll (they answer 'unsupported')", missing);
 }
 
 // --- start-up (v46) ----------------------------------------------------------------------------------------------
