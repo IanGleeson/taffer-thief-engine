@@ -724,7 +724,7 @@ static int CoreAddKexCmds(KexCmd *cmds, int n)
 // --- the engine's settings (v49) -----------------------------------------------------------------------------------
 // Saved Games\...\tfengine.txt: one "key=value" a line ('#' starts a comment). Read once at start-up (EngineInit); a
 // missing file or key means the default. v52: the settings page writes it (EngineSettingPut); comments and unknown keys stay.
-#define TFE_VERSION "1.3.0"   // Taffer's Engine's version (the start-up log line, the settings page's Engine tab, api->engineVersion)
+#define TFE_VERSION "1.4.0"   // Taffer's Engine's version (the start-up log line, the settings page's Engine tab, api->engineVersion)
 #define TFE_SETTINGS_MAX 8192
 static char g_tfeSettings[TFE_SETTINGS_MAX];
 static int g_tfeSettingsCut;   // v52 (review): the file is longer than the buffer - never written back (it would lose the rest)

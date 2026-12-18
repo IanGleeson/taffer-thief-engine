@@ -7,7 +7,7 @@ Fixes and additions for Thief: The Dark Project Remastered that work at the engi
 - **Extras > Mods shows each mod's picture.** The game shows its default picture for every mod in the mods folder.
 - **Script overlays stay right.** Removing one script overlay item, such as a mod's HUD icon, no longer blanks the picture of another or gives it a third item's picture.
 - **Shop pictures after a scroll.** Shop rows scrolled into view with the mouse wheel get their item pictures.
-- **A sorted shop.** The shop's lists are sorted by type (arrows, bombs and thrown tools, potions, tools, maps and notes, everything else), then in the order the campaign first offers each item. Black Market offers come right after the regular item.
+- **A sorted shop that mods add to.** The shop's lists are sorted by type (arrows, bombs and thrown tools, potions, tools, maps and notes, everything else), then in the order the campaign first offers each item. Black Market offers come right after the regular item. Mods place their own items, and add types, Black Market stand-ins and info boxes, in `tfengine/shop.json` ([docs/shop.md](docs/shop.md)).
 - **A Lua bridge for the menus.** Menu pages call `tfe_call(name, ...)` to ask the engine or a plugin for something; the settings page works this way.
 - **Menu pages from every mod.** The game never reads menu pages from mods. With the engine, any mod that is on in Extras > Mods can replace a menu file, every mod's `modscript.lua` runs (the game's hook for mods had room for one), and a mod can add to a page with `menu/ext/<page>.lua` instead of replacing it. See [docs/menu-mods.md](docs/menu-mods.md).
 - **Plugins.** Other native mods load as plugins (DLLs in `tfengine\plugins` in the game folder) instead of each needing its own `dxgi.dll`, and can hook the same game functions without breaking each other. Taffer's Co-op is one. See [Plugins](#plugins).
@@ -51,7 +51,7 @@ Windows loads a `dxgi.dll` from the game folder into the game in place of its ow
 - `tfe_main.c`: the `dxgi.dll` (start-up).
 - `tfe_core.c`: the exports, logs, settings, the address resolver's use, code patching and the shared hooks, the game's services and console commands.
 - `tfe_api.h`, `tfe_plugins.c`: the plugin interface and the loader; `docs/plugins.md`, `examples/hello/`.
-- `docs/menu-mods.md`: menu pages, modscript.lua and page extensions in a kpf mod.
+- `docs/menu-mods.md`: menu pages, modscript.lua and page extensions in a kpf mod; `docs/shop.md`: a mod's place in the shop (tfengine/shop.json).
 - `tfe_fixes.c`: the fixes and features above, and the menu-file route that reads `tfengine.kpf`'s pages.
 - `tfe_sigs.c`, `tfe_sigs.h`, `sigs/`: the game addresses by byte pattern.
 - `tfengine/`: the mod's files (menu pages, the ribbon picture and the Mods-page picture with their sources in `art_src/`).

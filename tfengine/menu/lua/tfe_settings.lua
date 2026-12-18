@@ -13,7 +13,22 @@ local TYPES = {
     arrows = "Arrows", throwables = "Bombs and Thrown Tools", potions = "Potions", tools = "Tools",
     maps = "Maps and Notes", other = "Everything Else",
 }
-local PLACE = { "1st", "2nd", "3rd", "4th", "5th", "6th" }
+local PLACE = { "1st", "2nd", "3rd", "4th", "5th", "6th", "7th", "8th", "9th", "10th", "11th", "12th", "13th", "14th", "15th", "16th" }
+
+-- the shop's types: the engine's list (the game's six and any a mod adds in its tfengine/shop.json), else the six
+local function families(st)
+    local list = {}
+    if type(st.families) == "table" and #st.families > 0 then
+        for _, f in ipairs(st.families) do list[#list + 1] = { name = f.name, label = f.label or f.name } end
+    else
+        for _, n in ipairs({ "arrows", "throwables", "potions", "tools", "maps", "other" }) do list[#list + 1] = { name = n, label = TYPES[n] } end
+    end
+    return list
+end
+local function family_label(st, name)
+    for _, f in ipairs(families(st)) do if f.name == name then return f.label end end
+    return name
+end
 
 local HELP = {
     shopBoxes = "Shows saved gold and the fence's cuts (Taffer's Economy) in boxes beside Cash, instead of as lines in your starting gear.",
@@ -58,14 +73,13 @@ local function set(key, value)
 end
 
 local function order_list(st)
-    local list = {}
+    local known, list, seen = {}, {}, {}
+    for _, f in ipairs(families(st)) do known[f.name] = true end
     for name in string.gmatch(tostring(st.shopOrder or ""), "[^,%s]+") do
-        if TYPES[name] ~= nil then list[#list + 1] = name end
+        if known[name] and not seen[name] then list[#list + 1] = name seen[name] = true end
     end
-    for _, name in ipairs({ "arrows", "throwables", "potions", "tools", "maps", "other" }) do
-        local seen = false
-        for _, n in ipairs(list) do if n == name then seen = true end end
-        if not seen then list[#list + 1] = name end
+    for _, f in ipairs(families(st)) do
+        if not seen[f.name] then list[#list + 1] = f.name seen[f.name] = true end
     end
     return list
 end
@@ -117,7 +131,7 @@ function tfe.render()
             .. '<tfe_sethead>Sorting</tfe_sethead>'
             .. row("shopSort", "Sort the lists", onoff(st.shopSort), can)
         for i, name in ipairs(order_list(st)) do
-            rows = rows .. row("ord_" .. name, TYPES[name], PLACE[i], can and st.shopSort == 1)
+            rows = rows .. row("ord_" .. name, family_label(st, name), PLACE[i] or tostring(i), can and st.shopSort == 1)
         end
         local key = tfe.focus_key
         if key ~= nil and string.sub(key, 1, 4) == "ord_" then key = (st.shopSort == 1) and "order" or "order_off" end

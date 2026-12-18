@@ -9,6 +9,8 @@
 #   leaves the game running and the files in place: run again with -Attach, then without -Keep... or close it and clean
 #   up with -Steps none). Files in the test copy are deleted before anything is copied over them (they may be hardlinks to
 #   the real install). The game starts from the exe in the test copy (no Steam).
+#   A test mod that replaces one of the test copy's own (tftools.kpf ...) is swapped in for the run: the original goes back
+#   afterwards. -Debug: tfengine_debug.txt in Saved Games for the run (the engine's detailed lines: the shop sort row by row).
 #   Steps (each saves a window picture <Q>\et_<tag>_<step>.png and prints what it checked):
 #     main      the main menu as it is
 #     top       the focus moved to the main menu's first item, nothing pressed: shows the menu stops at the top (doesn't wrap),
@@ -18,12 +20,13 @@
 #     ribbon    settings page, Shop tab: Black Market ribbon off and back on, tfengine.txt read after each
 #     plugins   settings page -> the Plugins tab
 #     back      Esc back to the main menu
+#     shop      main menu -> New Game -> Lord Bafford's Manor -> its shop (no save loaded), then the log's shop lines
 #   It only ever presses Enter on Extras and on the Taffer's Engine link, and loads no save.
 param(
     [string]$Tag = 'et',
     [string]$Dll = '', [string]$Kpf = '', [string[]]$Plugins = @(), [string[]]$Mods = @(), [switch]$NoCoop,
     [string[]]$Steps = @('main', 'extras', 'settings', 'ribbon', 'plugins', 'back'),
-    [switch]$Attach, [switch]$Keep
+    [switch]$Attach, [switch]$Keep, [switch]$Debug
 )
 $ErrorActionPreference = 'Stop'
 $SRC = (Resolve-Path (Join-Path $PSScriptRoot '..\..\..')).Path          # the game folder (mods-src's parent)
@@ -34,6 +37,7 @@ $SG = Join-Path $env:USERPROFILE 'Saved Games\Nightdive Studios\Thief Remastered
 $Q = Join-Path $env:TEMP 'tfcoop_runs'; New-Item -ItemType Directory -Force $Q | Out-Null
 $CM = "$SG\cam_mod.ini"; $CMB = "$Q\cam_mod.ini.etest.bak"
 $TE = "$SG\tfengine.txt"; $TEB = "$Q\tfengine.txt.etest.bak"; $TEN = "$Q\tfengine.txt.etest.none"
+$DBG = "$SG\tfengine_debug.txt"
 $MADE = "$Q\etest_installed.txt"   # what setup put in the test copy (for the cleanup; PowerShell names ignore case: no $made)
 . (Join-Path $SRC 'mods-src\_coop\tools\tg.ps1')                          # tg in this process: no process start per key
 $t0 = [Diagnostics.Stopwatch]::StartNew()
@@ -62,10 +66,12 @@ function Setup {
     }
     $t = [IO.File]::ReadAllText($CM); $pre = ''
     foreach ($m in $Mods) {
-        $leaf = Split-Path $m -Leaf
-        Remove-Item "$G\mods\$leaf" -Force -ErrorAction SilentlyContinue; Copy-Item $m "$G\mods\$leaf"; Made "mods\$leaf"
-        $pre += 'kpf:/mods/' + [IO.Path]::GetFileNameWithoutExtension($m) + '+'
+        $leaf = Split-Path $m -Leaf; $stem = [IO.Path]::GetFileNameWithoutExtension($m)
+        if (Test-Path "$G\mods\$leaf") { Move-Item "$G\mods\$leaf" "$Q\etest_orig_$leaf" -Force; Made "restore:$leaf" }   # the test copy's own: back afterwards
+        Copy-Item $m "$G\mods\$leaf"; Made "mods\$leaf"
+        if ($t -notmatch "kpf:/mods/$([regex]::Escape($stem))(\+|\r?$)") { $pre += "kpf:/mods/$stem+" }   # in the list already: stays where it is
     }
+    if ($Debug -and -not (Test-Path $DBG)) { [IO.File]::WriteAllText($DBG, 'etest'); Made 'debugflag' }
     if ($pre) { $t = [regex]::Replace($t, '(?m)^mod_path ', 'mod_path ' + $pre) }
     if ($NoCoop) { $t = $t.Replace('kpf:/mods/tfcoop+', '') }
     [IO.File]::WriteAllText($CM, $t)
@@ -75,7 +81,13 @@ function Setup {
 function Cleanup {
     Get-Process -Name Thief1Remastered -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "$G*" } | ForEach-Object { Stop-Process -Id $_.Id -Force; $_.WaitForExit(10000) | Out-Null }
     Start-Sleep -Milliseconds 300
-    if (Test-Path $MADE) { foreach ($f in [IO.File]::ReadAllLines($MADE)) { if ($f) { Remove-Item "$G\$f" -Recurse -Force -ErrorAction SilentlyContinue } }; Remove-Item $MADE -Force }
+    if (Test-Path $MADE) {
+        $list = [IO.File]::ReadAllLines($MADE)
+        foreach ($f in $list) { if ($f -and $f -notlike 'restore:*' -and $f -ne 'debugflag') { Remove-Item "$G\$f" -Recurse -Force -ErrorAction SilentlyContinue } }
+        foreach ($f in $list) { if ($f -like 'restore:*') { $leaf = $f.Substring(8); if (Test-Path "$Q\etest_orig_$leaf") { Move-Item "$Q\etest_orig_$leaf" "$G\mods\$leaf" -Force } } }
+        if ($list -contains 'debugflag') { Remove-Item $DBG -Force -ErrorAction SilentlyContinue }
+        Remove-Item $MADE -Force
+    }
     if (Test-Path $CMB) { Copy-Item $CMB $CM -Force; Remove-Item $CMB -Force }
     if (Test-Path $TEB) { Copy-Item $TEB $TE -Force; Remove-Item $TEB -Force }
     elseif (Test-Path $TEN) { Remove-Item $TE, "$TE.new" -Force -ErrorAction SilentlyContinue; Remove-Item $TEN -Force }
@@ -103,6 +115,15 @@ try {
             }
             'plugins' { K pgdn 2 400; Shot plugins }
             'back' { K esc 3 600; Shot back }
+            'shop' {
+                Top 1; K enter 1 1200                         # New Game (the second item: Continue is first)
+                K up 1 200; K enter 1 900                     # Selected Mission -> the list
+                K down 1 200; K enter 1 900                   # Lord Bafford's Manor
+                K down 1 200; K enter 1 4000                  # Start Mission (the briefing movie)
+                K esc 1 3000; Shot briefing                   # skipped: the objectives page, Shop first
+                K enter 1 3000; Shot shop
+                $L = EngineLog; if ($L) { Select-String -Path $L.FullName -Pattern 'shop: |shop sort' | Select-Object -First 60 | ForEach-Object { '  ' + $_.Line } }
+            }
             default { "  (unknown step)" }
         }
     }

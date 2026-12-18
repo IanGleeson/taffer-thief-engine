@@ -118,3 +118,24 @@ The game reads menu pages only from base.kpf, <game>\local (with -local) and a c
   launch to cleanup, co-op out, hello.dll, the test kpfs): the main menu's button "v1.3.0, Hello, Garrett, modscript"
   (engine and plugin answers through tfe_call), the Extras link from the extension, the settings page's values, the
   ribbon off and on (tfengine.txt 1 -> 0 -> 1), the Plugins tab; 0 ERROR.
+
+### 1.4.0: the shop from the mods' tfengine/shop.json (v57; 18 December 2026)
+
+- What the shop sort and the shop page used were lists in tfe_fixes.c, our own mods' items among them (SS_TEST, SS_ITEMS,
+  the TP_BMSlot stand-ins, " (Black Market", ST_INFO). The engine now has the game's own six families and sixteen items
+  (SD_GAME_*); every enabled mod adds families (new, or archetypes for existing ones), item places (after / before),
+  stand-ins (an archetype and the quest value naming what it stands in for), markers and info boxes in tfengine/shop.json,
+  read through the menu-file route (SdLoad: the bottom of the mod list up, again when cam_mod.ini changes; a small JSON
+  reader; a broken file left out with the mod and line in the log). docs/shop.md.
+- A row's family is now the most specific family archetype it inherits from (was the first in a fixed test order).
+- Info boxes: rows tagged tfe:b1 .. tfe:b8 (row strings can only be shortened in place, so captions can't travel in them);
+  the captions are written into tfengine.kpf's pre_shop.rml as it is served (EmShopPage, the marker <!-- tfe:captions -->).
+  The settings page gets the families (name, label) in engine.state.
+- Our packs carry theirs (taffer-thief-mods: tptools 1.7.2 items, tpeconomy 1.6.3 stand-ins / marker / boxes, tpmapsnotes
+  1.4.1 items; build.py packs a bundle's tfengine/ folder). They have to ship with this engine.
+- Offline (scratchpad mx/sd_test.c, the fake file interface): the three files give exactly the old built-in order (37
+  items), 10 stand-ins, the marker, 3 boxes, the page's captions; a broken file reported and left out.
+- In the game (etest -Tag s1, 21 s: the three new kpfs swapped into the test copy, -Debug): each file read, Bafford's wares
+  in campaign order by type, the Black Market deals (stand-ins) sorted as their items, ribbons from tfecon's marker; 0 ERROR.
+  The boxes weren't on screen (a new game has no saved gold or fence's cut).
+- etest.ps1: swaps a test mod in for the test copy's own (put back afterwards), -Debug, the shop step.

@@ -1,4 +1,4 @@
-TAFFER'S ENGINE  1.3.0
+TAFFER'S ENGINE  1.4.0
 ======================
 
 WHAT IT DOES
@@ -10,7 +10,8 @@ WHAT IT DOES
   The shop:
     - Taffer's Economy's saved gold, the fence's cut of your loot and the
       fence's cut of your gear sit in boxes beside Cash, instead of as lines
-      in your starting gear. Each box shows only when its line exists.
+      in your starting gear. Each box shows only when its line exists. Other
+      mods can add boxes of their own (tfengine/shop.json).
     - Black Market offers carry a purple ribbon, in the wares and in what
       you have bought.
 
@@ -38,7 +39,7 @@ WHAT IT DOES
   first offers each item.
 
 KNOWN LIMITATIONS
-  - Needs the dxgi.dll from Taffer's Engine 1.3.0 or later in the game
+  - Needs the dxgi.dll from Taffer's Engine 1.4.0 or later in the game
     folder (Taffer's Co-op's download includes it). Without it the shop and
     the Extras page are the game's own.
   - This mod's shop page replaces the game's: a fan mission's or another
@@ -81,4 +82,4 @@ Problems? dxgi.dll's log is tfengine_<number>.log in
   "settings page" and "plugins". A plugin may write a log of its own
   there (Taffer's Co-op: tfcoop_<number>.log).
 
-by Taffer - version 1.3.0
+by Taffer - version 1.4.0

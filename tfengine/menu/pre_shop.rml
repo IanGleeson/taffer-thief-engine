@@ -20,10 +20,10 @@
             <shop_cash onclick="on_click()">$shop:fullCash</shop_cash>
             <!-- Taffer's Engine: the info lines of Taffer's Economy (starting gear rows the engine tags) in boxes beside Cash -->
             <tfe_infos>
-                <tfe_info data-for="starting" data-class-tfe_on="it.desc == 'tfe:purse' || it.desc == 'tfe:fence' || it.desc == 'tfe:gear'">
-                    <tfe_cap data-if="it.desc == 'tfe:purse'">Saved gold</tfe_cap>
-                    <tfe_cap data-if="it.desc == 'tfe:fence'">Fence's cut</tfe_cap>
-                    <tfe_cap data-if="it.desc == 'tfe:gear'">Fence's cut of gear</tfe_cap>
+                <!-- the info boxes (tfe:b1 .. tfe:b8): the engine writes each box's caption (the mods' tfengine/shop.json "boxes")
+                     where the marker below is when it serves this page -->
+                <tfe_info data-for="starting" data-class-tfe_on="it.desc == 'tfe:b1' || it.desc == 'tfe:b2' || it.desc == 'tfe:b3' || it.desc == 'tfe:b4' || it.desc == 'tfe:b5' || it.desc == 'tfe:b6' || it.desc == 'tfe:b7' || it.desc == 'tfe:b8'">
+<!-- tfe:captions -->
                     <tfe_val><span>{{ it.name }}</span></tfe_val>
                 </tfe_info>
             </tfe_infos>
@@ -66,7 +66,7 @@
                     <shop_item_header>
                         $shop:startingGear
                     </shop_item_header>
-                    <shop_item data-for="starting" data-attr-objid="it.objid" data-class-tfe_info="it.desc == 'tfe:purse' || it.desc == 'tfe:fence' || it.desc == 'tfe:gear'"
+                    <shop_item data-for="starting" data-attr-objid="it.objid" data-class-tfe_info="it.desc == 'tfe:b1' || it.desc == 'tfe:b2' || it.desc == 'tfe:b3' || it.desc == 'tfe:b4' || it.desc == 'tfe:b5' || it.desc == 'tfe:b6' || it.desc == 'tfe:b7' || it.desc == 'tfe:b8'"
                                onfocus="shop.starting_focus(element)"
                                onkeydown="shop.starting_keydown(event)">
                         <shop_model class="item" data-attr-objid="it.objid"
