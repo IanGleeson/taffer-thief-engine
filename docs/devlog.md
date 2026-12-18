@@ -224,6 +224,24 @@ overlay items" (FEAT_OVL_ITEMS).
   names the feature.
 - Final pass (etest -Tag fin, the engine step: the Engine tab's "256 overlay items" row on; ovmany om3: 150 items); 0 ERROR.
 
+### Uncompressed 32-bit .dds textures (v65; 18 December 2026, still 1.6.0)
+
+From the Thief-Research wiki (its engine-bugs page): the texture loader's uncompressed 32-bit branch (ResDdsReadImage, no
+FourCC, 32 bits a pixel) sets up mip n's picture (0x50 bytes), moves rbx on to mip n+1's (add rbx, 50h at 0x9CDA99),
+reads mip n's pixels and then swaps red and blue in the picture at rbx (call swapRB at 0x9CDAE4): mip n+1's, not set up
+yet. The 24-bit branch swaps first and moves on after. Fix: the call goes through a cave that passes rbx - 50h, the picture
+just read (RVA_DDS32_SWAP, its test/je/mov/call bytes and the add 75 bytes earlier checked). Engine tab row "32-bit .dds
+textures" (FEAT_DDS32).
+- None of the game's packages (base, thief, thiefee, t1vault, the shipped mods, the TTM campaign: about 6,700 .dds) nor
+  ours use that format, so nothing of the game's changes; only textures that do (texture packs, Thief II material).
+- Offline (scratchpad mx/dd_test.c, both builds): the cave decoded, the je over the call still lands after the patch.
+- In the game (test mod tfovd: the same orange as a PNG and as uncompressed 32-bit .dds with 5 mips and with 1, as overlay
+  items): d0 without the engine both .dds showed (0,128,255), red and blue swapped (no crash with these); d1 with it
+  (255,128,0) like the PNG; etest dd2 (row on); 0 ERROR.
+- Also checked: the weapon wheel across the pause menu (wheelrun.ps1, wh3: weapons wheel open, pause menu, open again)
+  looks the same before and after; the HUD status icons (kept overlay items, like test item B) would come back blank
+  after a pause if made before it - not seen live (needs a potion effect running).
+
 ### Overlay items keep their pictures when a frame skips them (v64; 18 December 2026, still 1.6.0)
 
 Two overlay problems from the notes on scripting the HUD were looked at with a test mod (tfovq: five items of 16x16 shown at

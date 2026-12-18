@@ -13,7 +13,7 @@
 // v46 (16 December 2026): split out of dxgi_proxy.c, the code moved as it was.
 
 // v52: which features went in (the settings page's Engine tab lists them)
-enum { FEAT_PICTURES = 1, FEAT_OVERLAY = 2, FEAT_ICONS = 4, FEAT_LISTS = 8, FEAT_MENU = 16, FEAT_LUA = 32, FEAT_EXT = 64, FEAT_LUA_ADDRS = 128, FEAT_OVL_ITEMS = 256, FEAT_OVL_FRAME = 512, FEAT_OVL_BITMAPS = 1024, FEAT_OVL_KEEP = 2048 };   // v64: FEAT_OVL_KEEP   // v62: FEAT_OVL_BITMAPS   // v61: FEAT_OVL_FRAME   // v60: FEAT_OVL_ITEMS   // v56: FEAT_LUA (was the Kex command)
+enum { FEAT_PICTURES = 1, FEAT_OVERLAY = 2, FEAT_ICONS = 4, FEAT_LISTS = 8, FEAT_MENU = 16, FEAT_LUA = 32, FEAT_EXT = 64, FEAT_LUA_ADDRS = 128, FEAT_OVL_ITEMS = 256, FEAT_OVL_FRAME = 512, FEAT_OVL_BITMAPS = 1024, FEAT_OVL_KEEP = 2048, FEAT_DDS32 = 4096 };   // v65: FEAT_DDS32   // v64: FEAT_OVL_KEEP   // v62: FEAT_OVL_BITMAPS   // v61: FEAT_OVL_FRAME   // v60: FEAT_OVL_ITEMS   // v56: FEAT_LUA (was the Kex command)
 static volatile long g_tfeFeat;
 
 // Test runs only (TFCOOP_LOGSPLIT, set by coop_run.ps1): two copies on one PC share Saved Games\...\kexengine.log, and
@@ -455,6 +455,33 @@ static void InstallOverlayKeep(unsigned char *img)   // DllMain: no game threads
     }
     Log("overlay: items left out of a frame keep their pictures (renderer %p)", g_ovlRend);
     InterlockedOr(&g_tfeFeat, FEAT_OVL_KEEP);
+}
+
+// --- uncompressed 32-bit .dds textures (v65) --------------------------------------------------------------------------
+// The texture loader (ResDdsReadImage) reads an uncompressed 32-bit .dds (no FourCC, 32 bits a pixel) mip by mip: it sets up
+// mip n's picture (0x50 bytes each), moves rbx on to mip n+1's (add rbx, 50h), reads mip n's pixels, and then, for a
+// BGRA layout, swaps red and blue in the picture at rbx - mip n+1's, not yet set up. So the textures came out with red
+// and blue swapped, and the swap read a picture with no pixels behind it (crashes reported with such textures, often in
+// texture packs and Thief II material). The 24-bit branch swaps first and moves on after (Thief-Research wiki,
+// "Uncompressed 32-bit BGRA .dds swapRB pointer bug"; RE 18 December 2026). Fix: that one call swaps rbx - 50h, the
+// picture just read.
+static const unsigned char DDS_SITE_BYTES[] = { 0x45, 0x84, 0xE4, 0x74, 0x08, 0x48, 0x8B, 0xCB, 0xE8 };   // test r12b,r12b / je / mov rcx,rbx / call swapRB
+static const unsigned char DDS_ADD_BYTES[] = { 0x48, 0x83, 0xC3, 0x50 };                                   // add rbx, 50h (75 bytes before the call)
+static void InstallDds32Fix(unsigned char *img)   // DllMain: no game threads yet
+{
+    if (!RVA_DDS32_SWAP) { Log("textures: the .dds loader isn't where expected - uncompressed 32-bit .dds keep their red/blue bug"); return; }
+    unsigned char *s = img + RVA_DDS32_SWAP, *at = s + 5;   // mov rcx, rbx / call swapRB (8 bytes)
+    if (memcmp(s, DDS_SITE_BYTES, sizeof DDS_SITE_BYTES) || memcmp(at - 75, DDS_ADD_BYTES, sizeof DDS_ADD_BYTES))
+        { Log("ERROR textures: the .dds loader's bytes differ - uncompressed 32-bit .dds not fixed"); return; }
+    unsigned char *swap = at + 8 + *(int *)(at + 4), *back = at + 8;
+    unsigned char *t = CaveOpen(at, 24), *p = t;
+    if (!t) return;
+    *p++ = 0x48; *p++ = 0x8D; *p++ = 0x4B; *p++ = 0xB0;                             // lea rcx, [rbx - 50h]: the picture just read
+    *p++ = 0xE8; *(int *)p = (int)(swap - (p + 4)); p += 4;                          // call swapRB (the body's frame: aligned)
+    *p++ = 0xE9; *(int *)p = (int)(back - (p + 4)); p += 4;                          // jmp back
+    CaveClose(t, p);
+    if (WriteJump(at, t, 8, "textures (32-bit .dds)"))
+        { Log("textures: uncompressed 32-bit .dds load with their own colours"); InterlockedOr(&g_tfeFeat, FEAT_DDS32); }
 }
 
 // --- overlay pictures past 15 a frame (v61) ---------------------------------------------------------------------------
@@ -1808,12 +1835,12 @@ static int SettingsStateText(char *body, size_t bn)
         "return { version = \"%s\", file = %s, chain = %s,\n"
         "  shopSort = %d, shopSortBy = \"%s\", shopRows = \"%s\", shopOrder = %s, shopBoxes = %d, shopRibbon = %d, shopItems = %s,\n"
         "  unsaved = %s, plugins = { %s }, families = { %s },\n"
-        "  feat = { pictures = %s, overlay = %s, icons = %s, lists = %s, menu = %s, lua = %s, ext = %s, items = %s, frame = %s, bitmaps = %s, keep = %s } }\n",
+        "  feat = { pictures = %s, overlay = %s, icons = %s, lists = %s, menu = %s, lua = %s, ext = %s, items = %s, frame = %s, bitmaps = %s, keep = %s, dds = %s } }\n",
         TFE_VERSION, fileQ, chainQ, EngineSettingInt("shopSort", 1) ? 1 : 0, g_ssByPrice ? "price" : "campaign", rows, ord, g_stBoxes ? 1 : 0, g_stRibbon ? 1 : 0, itemsQ,
         g_tsUnsaved ? "true" : "false", plug, fams,
         (f & FEAT_PICTURES) ? "true" : "false", (f & FEAT_OVERLAY) ? "true" : "false", (f & FEAT_ICONS) ? "true" : "false",
         (f & FEAT_LISTS) ? "true" : "false", (f & FEAT_MENU) ? "true" : "false", (f & FEAT_LUA) ? "true" : "false",
-        (f & FEAT_EXT) ? "true" : "false", (f & FEAT_OVL_ITEMS) ? "true" : "false", (f & FEAT_OVL_FRAME) ? "true" : "false", (f & FEAT_OVL_BITMAPS) ? "true" : "false", (f & FEAT_OVL_KEEP) ? "true" : "false");
+        (f & FEAT_EXT) ? "true" : "false", (f & FEAT_OVL_ITEMS) ? "true" : "false", (f & FEAT_OVL_FRAME) ? "true" : "false", (f & FEAT_OVL_BITMAPS) ? "true" : "false", (f & FEAT_OVL_KEEP) ? "true" : "false", (f & FEAT_DDS32) ? "true" : "false");
     return n > 0;
 }
 // --- Settings the mods and plugins declare (v59): the settings page's Mods tab ---------------------------------------------
@@ -2464,6 +2491,7 @@ static void EngineFeatures(void)
     InstallOverlayFrame(img);        // v61
     InstallOverlayBitmaps(img);      // v62
     InstallOverlayKeep(img);         // v64
+    InstallDds32Fix(img);            // v65
     InstallShopIconFix(img);         // v48
     InstallShopSort(img);            // v49
     InstallMenuFiles(img);           // v50

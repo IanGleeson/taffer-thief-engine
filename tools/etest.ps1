@@ -135,7 +135,7 @@ try {
                 "  tfengine.txt mod lines: $was"
                 "                       -> $(ModLines)"
             }
-            'engine' { Tab 2; Shot engine; K down 10 200; Shot engine_end }   # v63: the last rows (Graphics calls go to, Settings file)
+            'engine' { Tab 2; Shot engine; K down 20 120; Shot engine_end }   # v63: the last rows (Graphics calls go to, Settings file)
             'plugins' { Tab 3; Shot plugins }
             'back' { K esc 3 600; Shot back; $L = EngineLog; if ($L) { Select-String -Path $L.FullName -Pattern 'settings: ' | ForEach-Object { '  ' + $_.Line } } }
             'shop' {
