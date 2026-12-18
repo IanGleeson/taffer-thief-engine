@@ -43,3 +43,6 @@ RVA_2D_QUADS               0x0119890  exe  # v69 engine: the immediate 2D quads'
 RVA_HW2D_ITEM_CALL         0x0346096  exe  # v69: in darkHW2DLocal vt+0x118 (textures' draw), its call of the batch draw (0x3442B0) for each overlay item's texture: call rel32
 RVA_OVL_COMPOSITE          0x03397F0  exe  # v69: the overlay renderer's draw of the items to the screen (rcx = the renderer: entries +10h, count +1Ch; rdx = the render context): mov rax,rsp / push rbx / push r15 / sub rsp,98h
 RVA_MAP_CLAMP              0x02B5820  exe  # v70 engine (1.8.0): the map's redraw (0x2B57B0) clamping the current page into MAP_MIN_PAGE..MAP_MAX_PAGE: mov ecx,[page] / mov eax,[min] / cmp ecx,eax / jl / cmp [max],ecx / cmovl ecx,[max] / mov eax,ecx / mov [page],eax
+RVA_SCRIPTMAN_PTR          0xF722760  exe  # v73 engine (mods' key bindings): the script manager* (vt+0xD8 PostMessage2(from, to, msg, cMultiParm *d1, *d2, *d3, flags), as SqRootScript.PostMessage calls it)
+RVA_PLAYER_OBJ             0xF71EB78  exe  # v73: the player's object id (int; 0 outside a mission) - co-op's own entry of the same name
+RVA_GAME_ALLOC             0x14B4E40  exe  # v73: the game's allocator object (vt+0x18 alloc(this, n), vt+0x28 free(this, p)): a posted message's string data comes from it

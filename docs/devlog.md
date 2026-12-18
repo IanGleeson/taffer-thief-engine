@@ -224,6 +224,35 @@ overlay items" (FEAT_OVL_ITEMS).
   names the feature.
 - Final pass (etest -Tag fin, the engine step: the Engine tab's "256 overlay items" row on; ovmany om3: 150 items); 0 ERROR.
 
+### Keys for mods' actions (v73; 18 December 2026, still 1.8.0; branch mod-keybinds)
+
+User idea: mods can't add actions to Options > Controls, so our tools use fixed keys (the weapon wheel catches letters in
+HandleKey and reads user.bnd for the game's wheel keys). Now a mod lists actions in tfengine/actions.json (docs/keys.md).
+- RE (current build): Controls > Keyboard Bindings is base.kpf menu/options_kbmbinds.rml, one `<shock2_bind filter="kbm"
+  label=".." command=".." />` per row (kexShock2RmlElementBind); binds are `bind <key> <command>` in user.bnd (defaults
+  base.kpf defaults/dark.bnd). "Bind: `{}` is not a valid bind." is only ResetAllBindsToDefault's warning when the bind
+  service refuses a key. "bind" is a Kex console command (0x61180). SqRootScript.PostMessage (0x2C93B0) calls the script
+  manager's PostMessage2 (vt+0xD8: from, to, name, three cMultiParm*, flags 8); cMultiParm {value, type at +8}: 1 int, 2
+  float, 3 string (from the game's allocator, vt+0x18 / vt+0x28), 4 vector, 5 object.
+- Probe (scratchpad plugin tfkeyprobe.dll and a test mod with three extra rows, user OK'd the run): the rows show with
+  literal labels and bind like the game's; user.bnd got `bind h +tfkp_act`, `bind j tfkp_tap`, `bind k "tfkp_str hello"`;
+  after a restart they still work (user.bnd is read before the engine adds its commands, and commands are looked up when a
+  key is pressed); a "+x" bind runs the command "+x" on press and "-x" on release (the game's alias table pairs
+  "+walkfast" with "+forward 4", "-walkfast" with "-forward 4") - a type-2 "x" isn't called; PostMessage2 to the player
+  reached a script on Garrett with the string and ints. Rebinding a key the game uses moves it off its old action.
+- Built: tfengine/actions.json read per mod list (ActLoad, through the menu route like settings.json: title, actions with
+  key, label, default); the keyboard page served with a heading per mod and one row per action before </body>, command
+  "+tfa <mod>.<key>"; Dark commands +tfa / -tfa (type 5, the action's name) added at the menus' first file, each posting
+  TfAction to the player: data "<mod>.<key>", data2 1 / 0. Default keys: tfe_call("keys.defaults") lists the binds to make
+  (the action unbound in user.bnd, its key free, never offered before: tfengine.txt tfengine.keysOffered.<mod>), and
+  tfengine.kpf's modscript.lua runs kex.execute("bind <key> \"+tfa <mod>.<key>\"") for each, once a session.
+- Sigs RVA_SCRIPTMAN_PTR, RVA_PLAYER_OBJ, RVA_GAME_ALLOC (old-build addresses by running make_sigs.py from the current build
+  to the old one; RVA_PLAYER_OBJ agrees with co-op's); FEAT_KEYS (262144: 131072 is the Squirrel bridge's on its branch),
+  engine.state feat.keys, the Engine tab's row "Keys for mods' actions". Docs: keys.md (new), scripts.md, README.
+- Checks: /W3 and /W4 clean; test_sigs: the current build all at their hints, the old build 0 wrong.
+- To check in the game: that "+tfa x" releases as "-tfa x" (the argument kept), the rows and heading on the page, a
+  default key bound by kex.execute and whether the game writes it to user.bnd, TfAction reaching a script.
+
 ### 1.8.0 review fixes (18 December 2026)
 
 Subagent review of v70 / v71 (the clamp cave, quest.get, EmTemplate and the EmBodyAttrs refactor confirmed). Fixed:

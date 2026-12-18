@@ -48,6 +48,9 @@ enum {
     TFE_SIG_RVA_HW2D_ITEM_CALL,
     TFE_SIG_RVA_OVL_COMPOSITE,
     TFE_SIG_RVA_MAP_CLAMP,
+    TFE_SIG_RVA_SCRIPTMAN_PTR,
+    TFE_SIG_RVA_PLAYER_OBJ,
+    TFE_SIG_RVA_GAME_ALLOC,
     TFE_SIG_COUNT
 };
 
@@ -98,6 +101,9 @@ static const SigDef g_tfeSigDefs[TFE_SIG_COUNT] = {
     { "RVA_HW2D_ITEM_CALL", 0, 0, 0, "E8 ?? ?? ?? ?? 49 8B 06 49 8B CE FF 50 58 FF C7", 0, 0, 0, 0, 0, 0, 0x347356u, 0, 0x347356u },
     { "RVA_OVL_COMPOSITE", 0, 0, 0, "48 8B C4 53 41 57 48 81 EC 98 00 00 00 80 79 29 00", 0, 0, 0, 0, 0, 0, 0x33AAB0u, 0, 0x33AAB0u },
     { "RVA_MAP_CLAMP", 0, 0, 0, "8B 0D ?? ?? ?? ?? 8B 05 ?? ?? ?? ?? 3B C8 7C 0F", 0, 0, 0, 0, 0, 0, 0x2B6490u, 0, 0x2B6490u },
+    { "RVA_SCRIPTMAN_PTR", 0, 1, 0, "48 8B 0D ?? ?? ?? ?? 48 8B 01 4C 8B 90 D0 00 00 00 44 89 7C 24 40", 3, 7, 0, "48 8B 0D ?? ?? ?? ?? 48 8B 01 4C 8B 90 D0 00 00 00 C7 44 24 40 04 00 00 00", 3, 7, 0x2C8DBCu, 0x2C91ECu, 0xF7258D0u },
+    { "RVA_PLAYER_OBJ", 0, 1, 0, "8B 15 ?? ?? ?? ?? 85 D2 0F 84 ?? ?? ?? ?? 49 63 87 DC 09 00 00", 2, 6, 0, "44 8B 25 ?? ?? ?? ?? EB 10 49 8B 45 00 49 8B CD", 3, 7, 0x45768u, 0x47240u, 0xF721CF8u },
+    { "RVA_GAME_ALLOC", 0, 1, 0, "48 8B 05 ?? ?? ?? ?? 48 8B 94 24 98 00 00 00 48 8D 0D ?? ?? ?? ?? FF 50 28 90 48 8D 4C 24 30 E8 ?? ?? ?? ?? 90 48 85 FF 74 0A 48 8B 07 48 8B CF FF 50 10 90 83 7B 44 00", 3, 7, 0, "48 8B 05 ?? ?? ?? ?? 48 8B 55 58 48 8D 0D ?? ?? ?? ?? FF 50 28", 3, 7, 0x5A6A7u, 0x5AAE8u, 0x14B7DC0u },
 };
 
 static unsigned g_tfeSigRva[TFE_SIG_COUNT];
@@ -142,3 +148,6 @@ static unsigned g_tfeSigRva[TFE_SIG_COUNT];
 #define RVA_HW2D_ITEM_CALL (g_tfeSigRva[TFE_SIG_RVA_HW2D_ITEM_CALL])
 #define RVA_OVL_COMPOSITE (g_tfeSigRva[TFE_SIG_RVA_OVL_COMPOSITE])
 #define RVA_MAP_CLAMP (g_tfeSigRva[TFE_SIG_RVA_MAP_CLAMP])
+#define RVA_SCRIPTMAN_PTR (g_tfeSigRva[TFE_SIG_RVA_SCRIPTMAN_PTR])
+#define RVA_PLAYER_OBJ (g_tfeSigRva[TFE_SIG_RVA_PLAYER_OBJ])
+#define RVA_GAME_ALLOC (g_tfeSigRva[TFE_SIG_RVA_GAME_ALLOC])

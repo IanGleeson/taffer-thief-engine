@@ -2,6 +2,10 @@
 
 Things about the game's Squirrel scripting that a mod's scripts (`sq_scripts/*.nut`) run into, and what Taffer's Engine changes. A mod should still work on a game without the engine, so each note says what to do in both cases.
 
+## Keys for your mod's actions
+
+Without the engine, a mod can't add actions to Options > Controls: it uses fixed keys, catches them in `DarkOverlay`'s `HandleKey` (letters and digits only), or asks players to edit `user.bnd`. With Taffer's Engine 1.8.0, a mod lists actions in `tfengine/actions.json`; they appear in Controls, are saved like the game's own, and a key press sends `TfAction` to the player with the action's name: see [keys.md](keys.md). A mod that also wants to work without the engine can keep its old way as a fallback, for example when no `TfAction` has come.
+
 ## Changing scripts from OnBeginScript
 
 When a script adds a metaproperty that carries scripts (`Object.AddMetaProperty`), or sets the `Scripts` property, the game starts the new scripts at once.

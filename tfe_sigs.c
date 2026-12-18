@@ -185,6 +185,7 @@ static const char *EngineSigFeature(const char *name)
         { "RVA_DDS32_SWAP", "the 32-bit .dds fix" },
         { "RVA_OVLSRV_PTR", "safe overlay handler removal" },
         { "RVA_MAP_CLAMP", "map pages in any order" },
+        { "RVA_SCRIPTMAN_PTR", "keys for mods' actions" }, { "RVA_PLAYER_OBJ", "keys for mods' actions" }, { "RVA_GAME_ALLOC", "keys for mods' actions" },
         { "RVA_2D_QUADS", "soft edges in overlay items" }, { "RVA_HW2D_ITEM_CALL", "soft edges in overlay items" }, { "RVA_OVL_COMPOSITE", "soft edges in overlay items" },
         { "RVA_OVL_TEARDOWN", "overlay items through menus" }, { "RVA_GAME_SETUP", "overlay items through menus" },
         { "RVA_OVL_PASS", "overlay items keep their pictures" }, { "RVA_OVL_RPASS", "overlay items keep their pictures" },
