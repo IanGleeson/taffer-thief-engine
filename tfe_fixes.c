@@ -4,14 +4,15 @@
 //  - the overlay destroy fix (v47, EngineFeatures: always): destroying one script overlay item no longer blanks another;
 //  - the shop icon fix (v48, EngineFeatures: always): rows scrolled in with the mouse wheel get their item pictures;
 //  - the shop sort (v49, EngineFeatures; setting shopSort): the shop's lists sorted by type;
-//  - the engine's menu files (v50, EngineFeatures): menu/ files are read from the mod kpf tfengine.kpf first, when it's on;
+//  - menu files from every mod (v50 tfengine.kpf's, v55 every enabled mod's, EngineFeatures): menu/ files are read from the
+//    enabled mods first, every mod's modscript.lua is run, and mods add to game pages with menu/ext/<page>.lua;
 //  - the shop page's row tags (v51, with the shop sort's list wrapper): Black Market rows and the info lines marked for
 //    tfengine.kpf's shop page (boxes beside Cash, a ribbon);
 //  - LogSplit (test runs): each copy's own engine log.
 // v46 (16 December 2026): split out of dxgi_proxy.c, the code moved as it was.
 
 // v52: which features went in (the settings page's Engine tab lists them)
-enum { FEAT_PICTURES = 1, FEAT_OVERLAY = 2, FEAT_ICONS = 4, FEAT_LISTS = 8, FEAT_MENU = 16, FEAT_CMDS = 32 };
+enum { FEAT_PICTURES = 1, FEAT_OVERLAY = 2, FEAT_ICONS = 4, FEAT_LISTS = 8, FEAT_MENU = 16, FEAT_CMDS = 32, FEAT_EXT = 64 };
 static volatile long g_tfeFeat;
 
 // Test runs only (TFCOOP_LOGSPLIT, set by coop_run.ps1): two copies on one PC share Saved Games\...\kexengine.log, and
@@ -501,22 +502,40 @@ static void InstallShopSort(unsigned char *img)   // DllMain: no game threads ye
     else g_ssOn = 0;
 }
 
-// --- The engine's menu files (v50) ---------------------------------------------------------------------------------------
-// Menu pages load through the game's RmlUi file interface (kexShock2RmlFileInterface, Open = vtable +0x08), which reads
-// the engine's file system: base.kpf, <game>\local with -local (co-op's), a campaign's root. Mod kpfs are mounted there
-// too, but nothing asks them for menu files. The engine's pages and its changes to the game's ship in the mod kpf
-// tfengine.kpf: for a path under menu/ the hook first opens it inside that kpf, and the path itself only when the kpf
-// hasn't got it. RmlUi keeps the path it asked for, so a page's own links (rcss/x.rcss, lua/x.lua) come here as well
-// (only a replaced .rml tested so far). Pictures (menu/assets) most likely load through the render interface, not here.
-// The engine's file system names a mod kpf's files mods/<kpf name>/<path> (not kpf:/mods/..., nor with .kpf), and only
-// while the mod is on in Extras > Mods: switched off, it isn't mounted and the game's own pages load (runs m1, m2).
-// Order: the kpf's file wins over co-op's local\ copy and over a campaign's own (as co-op's do over a campaign's). So the
-// kpf must never carry co-op's files: the hook passes them by (EmCoopFile), or the Co-op button would go.
-// Next in the chain: the game's Open (v54: a plugin's hook on the same slot, such as Taffer's Co-op's MenuOpenHook, goes in
-// after this one and runs first).
-#define EM_PREFIX "mods/tfengine/"
+// --- Menu files from every mod, and page extensions (v50; v55: every enabled mod) ---------------------------------------------
+// Menu pages load through the game's RmlUi file interface (kexShock2RmlFileInterface: vtable +0x08 Open, +0x10 Close, +0x18
+// Read, +0x20 Seek, +0x28 Tell, +0x30 Length), which reads the engine's file system: base.kpf, <game>\local with -local
+// (co-op's), a campaign's root. Mod kpfs are mounted there too, as mods/<kpf name>/<path>, but the game never asks them for
+// menu files, and only while a mod is on in Extras > Mods is it mounted (runs m1, m2). v50 served tfengine.kpf's copies.
+// v55: every enabled mod.
+//  - A path under menu/ is first opened in each mod of cam_mod.ini's mod_path, in that order (re-read when the file
+//    changes: Extras > Mods writes it), and the game's own only when none has it. A mod that is off answers "not found";
+//    misses are remembered until the list changes. kpf:/mods/<name> is mods/<name>/; a Workshop mod (workshop:<id>) is
+//    mounted under its folder's name, the item id (0x4A40A0; not confirmed in a run yet). RmlUi keeps the path it asked
+//    for, so a page's own links (rcss/x.rcss, lua/x.lua) come here too, and a mod needs only the files it changes.
+//  - menu/lua/modscript.lua, the game's hook for mods ("Mods can override this file"; main.rml, main_extras.rml and
+//    tpl_dialog.rml load it), had room for one: the first copy found hid every other. The engine serves one file made of
+//    the game's own (or the campaign's) and then every enabled mod's from the bottom of the mod list up, each loaded and run
+//    on its own (load / pcall: one that fails doesn't stop the rest). So the campaign's runs first and the mod listed first
+//    runs last: whose changes to the menus win follows whose files win.
+//  - Page extensions: a mod's menu/ext/<page>.lua adds to a game page instead of replacing it. When <page>.rml is opened
+//    (any served copy: the game's, a campaign's, a mod's), the engine serves it with a script line for the helper
+//    (menu/tfe_ext/_tfe/<page>.lua, which also clears the page's handlers) and one per mod that has an extension, from the
+//    bottom of the mod list up (the first listed runs last, so its changes win, as its files do), before </head>, and with
+//    tfe_ext.fire(<page>, "load" / "show", document) after the body's own onload / onshow. menu/tfe_ext/<mod>/<page>.lua is
+//    that mod's file run under pcall between tfe_ext.begin / finish, so tfe_ext.on("load" | "show", fn) in it knows whose and
+//    which page's handler it is (a page loaded again starts its handlers afresh).
+//  - The files the engine makes are handles of its own with the game's layout (data, owner NULL, position, size: the game's
+//    Read / Seek / Tell / Length use only those, disassembled 18 December 2026), so only Close is hooked: it frees ours and
+//    passes the rest on.
+// Both slots are shared (HookSlot): a plugin's hook on Open (Taffer's Co-op's MenuOpenHook) goes in after this one and runs
+// first; next in the chain is the game's.
 typedef uintptr_t (*EmOpenFn)(void *self, const void *path);
+typedef void (*EmCloseFn)(void *self, void *h);
+typedef size_t (*EmReadFn)(void *self, void *buf, size_t n, void *h);
+typedef size_t (*EmLenFn)(void *self, void *h);
 static EmOpenFn volatile g_emNext;
+static EmCloseFn volatile g_emCloseNext;
 static int g_emLogged;
 
 typedef struct { union { char buf[16]; const char *ptr; }; size_t size, cap; } EmStr;   // MSVC x64 std::string
@@ -527,13 +546,403 @@ static uintptr_t EmOpenPath(void *self, const char *path)   // the next Open, fo
     s.ptr = path; s.size = strlen(path); s.cap = s.size > 15 ? s.size : 15 + 1;   // always the pointer form: a capacity over 15 says so
     return g_emNext(self, &s);
 }
-
-static int EmCoopFile(const char *p, size_t n)   // co-op's menu files (local\menu): lua/modscript.lua, *coop*, skins/
+static int EmNameOk(const char *s)   // a mod name or page name we put into paths and Lua strings
 {
-    char low[208]; size_t i;
-    for (i = 0; i < n && i < sizeof low - 1; i++) low[i] = p[i] == '\\' ? '/' : (char)tolower((unsigned char)p[i]);
-    low[i] = 0;
-    return strcmp(low, "menu/lua/modscript.lua") == 0 || strstr(low, "coop") != NULL || strncmp(low, "menu/skins/", 11) == 0;
+    if (!*s || *s == '.') return 0;   // (review) not ".", "..", nor hidden
+    for (; *s; s++) if (!isalnum((unsigned char)*s) && *s != '_' && *s != '-' && *s != '.') return 0;
+    return 1;
+}
+
+// --- the mod list ---
+#define EM_MODS 64
+static char g_emMod[EM_MODS][72];   // "tfcoop" (kpf:/mods/tfcoop), or a Workshop item id
+static int g_emMods;
+static FILETIME g_emIniTime;
+static unsigned g_emGen;            // changes with the list (the miss cache follows it)
+static void EmModsRefresh(void)     // game thread
+{
+    char path[MAX_PATH]; WIN32_FILE_ATTRIBUTE_DATA fa;
+    if (!SaveDir()[0]) return;
+    _snprintf_s(path, sizeof path, _TRUNCATE, "%s\\cam_mod.ini", SaveDir());
+    if (!GetFileAttributesExA(path, GetFileExInfoStandard, &fa)) { if (g_emMods || !g_emGen) { g_emMods = 0; g_emGen++; } return; }
+    if (g_emGen && CompareFileTime(&fa.ftLastWriteTime, &g_emIniTime) == 0) return;
+    static char buf[65536];
+    DWORD got = 0;
+    HANDLE f = CreateFileA(path, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, NULL, OPEN_EXISTING, 0, NULL);
+    if (f == INVALID_HANDLE_VALUE) return;   // being written: the next file asks again (the time isn't kept yet)
+    BOOL rd = ReadFile(f, buf, sizeof buf - 1, &got, NULL);
+    CloseHandle(f);
+    if (!rd) return;
+    g_emIniTime = fa.ftLastWriteTime;   // (review) only once it was read
+    buf[got] = 0;
+    int n = 0;
+    for (char *l = buf; *l; ) {
+        char *e = l; while (*e && *e != '\n') e++;
+        char *s = l; while (s < e && (*s == ' ' || *s == '\t')) s++;
+        if (e - s > 9 && _strnicmp(s, "mod_path", 8) == 0 && (s[8] == ' ' || s[8] == '\t')) {
+            n = 0;   // the last mod_path line counts
+            for (char *t = s + 9; t < e && n < EM_MODS; ) {
+                char *te = t; while (te < e && *te != '+' && *te != '\r') te++;
+                char *a = t; while (a < te && (*a == ' ' || *a == '\t' || *a == '*')) a++;
+                char *z = te; while (z > a && (z[-1] == ' ' || z[-1] == '\t')) z--;
+                char name[72] = "";
+                size_t len = (size_t)(z - a);
+                if (len > 10 && _strnicmp(a, "kpf:/mods/", 10) == 0 && len - 10 < sizeof name) { memcpy(name, a + 10, len - 10); name[len - 10] = 0; }
+                else if (len > 9 && _strnicmp(a, "workshop:", 9) == 0 && len - 9 < sizeof name) { memcpy(name, a + 9, len - 9); name[len - 9] = 0; }
+                size_t nl = strlen(name);
+                if (nl > 4 && _stricmp(name + nl - 4, ".kpf") == 0) name[nl - 4] = 0;
+                if (EmNameOk(name)) strcpy_s(g_emMod[n++], sizeof g_emMod[0], name);
+                t = te < e ? te + 1 : te;
+                if (te < e && *te == '\r') break;
+            }
+        }
+        l = *e ? e + 1 : e;
+    }
+    g_emMods = n; g_emGen++;
+    char list[1024] = "";
+    for (int i = 0; i < n; i++) { if (i) strncat_s(list, sizeof list, ", ", _TRUNCATE); strncat_s(list, sizeof list, g_emMod[i], _TRUNCATE); }   // (review) never strcat_s: a full buffer ends the game
+    Log("menu files: the mods' menu files in this order: %s", n ? list : "(no mods enabled)");
+}
+static int EmModFind(const char *name, size_t len)
+{
+    for (int i = 0; i < g_emMods; i++) if (strlen(g_emMod[i]) == len && _strnicmp(g_emMod[i], name, len) == 0) return i;
+    return -1;
+}
+
+// --- files a mod hasn't got (remembered until the list changes) ---
+#define EM_MISS 2048
+static unsigned long long g_emMiss[EM_MISS];
+static int g_emMissCount;
+static unsigned g_emMissGen;
+static unsigned long long EmHash(const char *s)
+{
+    unsigned long long h = 1469598103934665603ull;
+    for (; *s; s++) { h ^= (unsigned char)tolower((unsigned char)*s); h *= 1099511628211ull; }
+    return h ? h : 1;
+}
+static int EmMiss(unsigned long long h, int add)   // 1 = known missing (add: remember it)
+{
+    if (g_emMissGen != g_emGen) { memset(g_emMiss, 0, sizeof g_emMiss); g_emMissCount = 0; g_emMissGen = g_emGen; }
+    unsigned i = (unsigned)(h % EM_MISS);
+    for (int k = 0; k < EM_MISS; k++, i = (i + 1) % EM_MISS) {
+        if (g_emMiss[i] == h) return 1;
+        if (!g_emMiss[i]) {
+            if (add && g_emMissCount < EM_MISS * 3 / 4) { g_emMiss[i] = h; g_emMissCount++; }
+            return 0;
+        }
+    }
+    return 0;
+}
+static uintptr_t EmModOpen(void *self, int m, const char *rel)   // mods/<mod>/<rel>, 0 when that mod hasn't got it
+{
+    char p[300];
+    _snprintf_s(p, sizeof p, _TRUNCATE, "mods/%s/%s", g_emMod[m], rel);
+    unsigned long long h = EmHash(p);
+    if (EmMiss(h, 0)) return 0;
+    uintptr_t r = EmOpenPath(self, p);
+    if (!r) EmMiss(h, 1);
+    return r;
+}
+
+// --- files the engine makes ---
+typedef struct { char *data; void *owner; size_t pos, size; } EmHandle;   // the game's handle layout (see above)
+#define EM_OWN 256
+static EmHandle *g_emOwn[EM_OWN];
+static SRWLOCK g_emOwnLock = SRWLOCK_INIT;
+static uintptr_t EmServe(char *text, size_t n)   // a handle for text (malloc'd; the handle owns it from here)
+{
+    EmHandle *h = (EmHandle *)calloc(1, sizeof *h);
+    int slot = -1;
+    if (h) {
+        AcquireSRWLockExclusive(&g_emOwnLock);
+        for (int i = 0; i < EM_OWN && slot < 0; i++) if (!g_emOwn[i]) { g_emOwn[i] = h; slot = i; }
+        ReleaseSRWLockExclusive(&g_emOwnLock);
+    }
+    if (slot < 0) { free(h); free(text); Log("ERROR menu files: too many open files of the engine's"); return 0; }
+    h->data = text; h->size = n;
+    return (uintptr_t)h;
+}
+static void EmCloseWrap(void *self, void *h)
+{
+    int ours = 0;
+    if (h) {
+        AcquireSRWLockExclusive(&g_emOwnLock);
+        for (int i = 0; i < EM_OWN; i++) if (g_emOwn[i] == (EmHandle *)h) { g_emOwn[i] = NULL; ours = 1; break; }
+        ReleaseSRWLockExclusive(&g_emOwnLock);
+    }
+    if (!ours) { g_emCloseNext(self, h); return; }
+    free(((EmHandle *)h)->data);
+    free(h);
+}
+static char *EmSlurp(void *self, uintptr_t h, size_t *n)   // the whole file (0-terminated), h closed either way; NULL: couldn't
+{
+    void **vt = *(void ***)self;
+    char *b = NULL;
+    __try {
+        size_t len = ((EmLenFn)vt[6])(self, (void *)h);
+        if (len < (8u << 20) && (b = (char *)malloc(len + 1)) != NULL) {
+            size_t got = ((EmReadFn)vt[3])(self, b, len, (void *)h);
+            if (got > len) got = len;
+            b[got] = 0; *n = got;
+            if (got >= 3 && (unsigned char)b[0] == 0xEF && (unsigned char)b[1] == 0xBB && (unsigned char)b[2] == 0xBF) { memmove(b, b + 3, got - 2); *n = got - 3; }
+        }
+    } __except (EXCEPTION_EXECUTE_HANDLER) { free(b); b = NULL; }
+    EmCloseWrap(self, (void *)h);
+    return b;
+}
+// growing text (game thread only)
+typedef struct { char *p; size_t n, cap; int bad; } EmBuf;
+static void EmPut(EmBuf *b, const char *s, size_t n)
+{
+    if (b->bad) return;
+    if (b->n + n + 1 > b->cap) {
+        size_t c = (b->n + n + 1) * 2;
+        char *q = (char *)realloc(b->p, c);
+        if (!q) { b->bad = 1; return; }
+        b->p = q; b->cap = c;
+    }
+    memcpy(b->p + b->n, s, n); b->n += n; b->p[b->n] = 0;
+}
+static void EmPuts(EmBuf *b, const char *s) { EmPut(b, s, strlen(s)); }
+static uintptr_t EmServeBuf(EmBuf *b)
+{
+    if (b->bad || !b->p) { free(b->p); return 0; }
+    return EmServe(b->p, b->n);
+}
+
+// --- the helper every extended page loads ---
+static const char EM_HELPER[] =
+    "-- Taffer's Engine (dxgi.dll): page extensions. A mod's menu/ext/<page>.lua runs each time that page loads, after the\n"
+    "-- page's own scripts; tfe_ext.on(\"load\" or \"show\", fn) in it adds fn(document) after the page's own onload / onshow.\n"
+    "-- The mods run from the bottom of the mod list up: the one listed first runs last, so its changes win, as its files do.\n"
+    "tfe_ext = tfe_ext or { handlers = {} }\n"
+    "function tfe_ext.begin(mod, page)\n"
+    "    tfe_ext.cur_mod, tfe_ext.cur_page = mod, page\n"
+    "    for _, ev in ipairs({ \"load\", \"show\" }) do\n"
+    "        local list = tfe_ext.handlers[page .. \":\" .. ev]\n"
+    "        if list ~= nil then\n"
+    "            for i = #list, 1, -1 do if list[i].mod == mod then table.remove(list, i) end end\n"
+    "        end\n"
+    "    end\n"
+    "end\n"
+    "function tfe_ext.finish() tfe_ext.cur_mod, tfe_ext.cur_page = nil, nil end\n"
+    "-- the page is loading: its handlers come again from the extension files that follow (a mod switched off has none)\n"
+    "function tfe_ext.reset(page)\n"
+    "    tfe_ext.handlers[page .. \":load\"], tfe_ext.handlers[page .. \":show\"] = nil, nil\n"
+    "    tfe_ext.cur_mod, tfe_ext.cur_page = nil, nil\n"
+    "end\n"
+    "function tfe_ext.on(event, fn)\n"
+    "    local page, mod = tfe_ext.cur_page, tfe_ext.cur_mod\n"
+    "    if page == nil or type(fn) ~= \"function\" or (event ~= \"load\" and event ~= \"show\") then return false end\n"
+    "    local key = page .. \":\" .. event\n"
+    "    tfe_ext.handlers[key] = tfe_ext.handlers[key] or {}\n"
+    "    table.insert(tfe_ext.handlers[key], { mod = mod, fn = fn })\n"
+    "    return true\n"
+    "end\n"
+    "function tfe_ext.fire(page, event, document)\n"
+    "    local list = tfe_ext.handlers[page .. \":\" .. event]\n"
+    "    if list == nil then return end\n"
+    "    for _, h in ipairs(list) do\n"
+    "        local ok, err = pcall(h.fn, document)\n"
+    "        if not ok then print(\"tfe_ext: \" .. tostring(h.mod) .. \" (\" .. page .. \", \" .. event .. \"): \" .. tostring(err)) end\n"
+    "    end\n"
+    "end\n";
+
+// a Lua long string holding text, at the lowest level text doesn't close (a newline after the opening bracket is skipped
+// by Lua; one before the closing bracket keeps a text ending in ']' from joining it)
+static void EmLongString(EmBuf *b, const char *text, size_t n)
+{
+    char close[72];
+    int lvl = 0;
+    for (; lvl < 64; lvl++) {
+        close[0] = ']'; memset(close + 1, '=', (size_t)lvl); close[lvl + 1] = ']'; close[lvl + 2] = 0;
+        int found = 0;
+        for (size_t i = 0; i + lvl + 2 <= n && !found; i++) if (text[i] == ']' && memcmp(text + i, close, (size_t)lvl + 2) == 0) found = 1;
+        if (!found) break;
+    }
+    EmPuts(b, "["); for (int i = 0; i < lvl; i++) EmPuts(b, "="); EmPuts(b, "[\n");
+    EmPut(b, text, n);
+    EmPuts(b, "\n");
+    EmPuts(b, close);
+}
+// one part of the merged modscript.lua: text run on its own, its errors printed with label
+static void EmModscriptPart(EmBuf *b, const char *label, const char *text, size_t n)
+{
+    char head[160];
+    _snprintf_s(head, sizeof head, _TRUNCATE, "do local f, e = load(");
+    EmPuts(b, head);
+    EmLongString(b, text, n);
+    _snprintf_s(head, sizeof head, _TRUNCATE, ", \"=%s\", \"t\") if f then local ok, err = pcall(f) e = (not ok) and err or nil end ", label);
+    EmPuts(b, head);
+    _snprintf_s(head, sizeof head, _TRUNCATE, "if e ~= nil then print(\"modscript.lua (%s): \" .. tostring(e)) end end\n", label);
+    EmPuts(b, head);
+}
+static uintptr_t EmModscript(void *self, const void *str)   // menu/lua/modscript.lua
+{
+    char *mt[EM_MODS]; size_t mn[EM_MODS];
+    int parts = 0;
+    for (int m = 0; m < g_emMods; m++) {
+        uintptr_t h = EmModOpen(self, m, "menu/lua/modscript.lua");
+        mt[m] = h ? EmSlurp(self, h, &mn[m]) : NULL;
+        if (h && !mt[m]) Log("ERROR menu files: %s's menu/lua/modscript.lua couldn't be read", g_emMod[m]);
+        if (mt[m]) parts++;
+    }
+    uintptr_t g = g_emNext(self, str);
+    if (!parts) return g;   // no mod has one: the game's (or the campaign's) as it is
+    EmBuf b = { 0 };
+    char label[120];
+    EmPuts(&b, "-- menu/lua/modscript.lua, put together by Taffer's Engine (dxgi.dll): the game's own (or the campaign's), then every\n"
+               "-- enabled mod's from the bottom of the mod list up (the first listed runs last: its changes win, as its files do)\n");
+    size_t n = 0; char *t = g ? EmSlurp(self, g, &n) : NULL;
+    if (g && !t) Log("ERROR menu files: the game's menu/lua/modscript.lua couldn't be read - the mods' run without it");
+    if (t) { EmModscriptPart(&b, "game", t, n); free(t); }
+    for (int m = g_emMods - 1; m >= 0; m--) {
+        if (!mt[m]) continue;
+        _snprintf_s(label, sizeof label, _TRUNCATE, "mods/%s", g_emMod[m]);
+        EmModscriptPart(&b, label, mt[m], mn[m]);
+        free(mt[m]);
+    }
+    if (g_emLogged < 60) { g_emLogged++; Log("menu files: menu/lua/modscript.lua put together from %s%d mod(s)", t ? "the game's and " : "", parts); }
+    uintptr_t r = EmServeBuf(&b);
+    if (!r) { Log("ERROR menu files: modscript.lua couldn't be put together - the game's alone"); r = g_emNext(self, str); }   // (review)
+    return r;
+}
+
+// <page> of menu/<page>.rml (a page at menu/, not a template), into key. 1 = a page.
+static int EmPageKey(const char *rel, char *key, size_t kn)
+{
+    size_t n = strlen(rel);
+    if (n < 10 || _strnicmp(rel, "menu/", 5) != 0 || _stricmp(rel + n - 4, ".rml") != 0) return 0;
+    if (n - 9 >= kn) return 0;
+    memcpy(key, rel + 5, n - 9); key[n - 9] = 0;
+    return !strchr(key, '/') && _strnicmp(key, "tpl_", 4) != 0 && EmNameOk(key);
+}
+static const char *EmFindCi(const char *s, const char *end, const char *what)
+{
+    size_t w = strlen(what);
+    for (; s + w <= end; s++) if (_strnicmp(s, what, w) == 0) return s;
+    return NULL;
+}
+static int EmIsWs(char c) { return c == ' ' || c == '\t' || c == '\r' || c == '\n'; }
+// the page text with the extensions' scripts and calls; 0 when it hasn't the expected </head> and <body ...> (then the page
+// is served as it is). keys[]: the script lines' mods, lowest priority first.
+static int EmInject(EmBuf *b, const char *src, size_t n, const char *key, const int *mods, int k)
+{
+    static const char *const EV[2] = { "onload", "onshow" }, *const EVN[2] = { "load", "show" };
+    const char *end = src + n, *head = EmFindCi(src, end, "</head>");
+    const char *body = head ? EmFindCi(head, end, "<body") : NULL;
+    if (!body || body + 5 >= end || (!EmIsWs(body[5]) && body[5] != '>' && body[5] != '/')) return 0;
+    // (review) the body tag's attributes one by one: a name, then an optional value skipped whole, so text inside a value
+    // (onload="local onshow = ...") is never taken for an attribute
+    const char *at[2] = { NULL, NULL }, *valEnd[2] = { NULL, NULL }; char quote[2] = { 0, 0 };
+    const char *s = body + 5, *tagStop = NULL;
+    while (s < end && !tagStop) {
+        while (s < end && EmIsWs(*s)) s++;
+        if (s >= end) return 0;
+        if (*s == '>' || (*s == '/' && s + 1 < end && s[1] == '>')) { tagStop = s; break; }
+        const char *nm = s;
+        while (s < end && !EmIsWs(*s) && *s != '=' && *s != '>' && *s != '/' && *s != '"' && *s != '\'') s++;
+        size_t nl = (size_t)(s - nm);
+        if (!nl) { s++; continue; }   // a stray character
+        int ev = -1;
+        for (int e = 0; e < 2; e++) if (nl == strlen(EV[e]) && _strnicmp(nm, EV[e], nl) == 0) ev = e;
+        const char *t = s; while (t < end && EmIsWs(*t)) t++;
+        if (t >= end || *t != '=') continue;   // no value
+        s = t + 1; while (s < end && EmIsWs(*s)) s++;
+        if (s >= end) return 0;
+        if (*s == '"' || *s == '\'') {
+            char q = *s; const char *c = s + 1;
+            while (c < end && *c != q) c++;
+            if (c >= end) return 0;
+            if (ev >= 0 && !at[ev]) { at[ev] = nm; valEnd[ev] = c; quote[ev] = q; }
+            s = c + 1;
+        } else {
+            if (ev >= 0) return 0;   // an unquoted handler: nothing safe to append to
+            while (s < end && !EmIsWs(*s) && *s != '>') s++;
+        }
+    }
+    if (!tagStop) return 0;
+    char line[300];
+    EmPut(b, src, (size_t)(head - src));
+    _snprintf_s(line, sizeof line, _TRUNCATE, "<script src=\"tfe_ext/_tfe/%s.lua\"></script>\n", key);   // the helper, this page's handlers cleared
+    EmPuts(b, line);
+    for (int i = 0; i < k; i++) {
+        _snprintf_s(line, sizeof line, _TRUNCATE, "<script src=\"tfe_ext/%s/%s.lua\"></script>\n", g_emMod[mods[i]], key);
+        EmPuts(b, line);
+    }
+    EmPut(b, head, (size_t)(body - head));
+    int order[2], no = 0;   // the handlers found, in text order
+    if (at[0]) order[no++] = 0;
+    if (at[1]) order[no++] = 1;
+    if (no == 2 && valEnd[1] < valEnd[0]) { order[0] = 1; order[1] = 0; }
+    const char *pos = body;
+    for (int i = 0; i < no; i++) {
+        int e = order[i];
+        if (valEnd[e] < pos || valEnd[e] > tagStop) return 0;
+        char inner = quote[e] == '"' ? '\'' : '"';
+        EmPut(b, pos, (size_t)(valEnd[e] - pos));
+        _snprintf_s(line, sizeof line, _TRUNCATE, "; tfe_ext.fire(%c%s%c, %c%s%c, document)", inner, key, inner, inner, EVN[e], inner);
+        EmPuts(b, line);
+        pos = valEnd[e];
+    }
+    EmPut(b, pos, (size_t)(tagStop - pos));
+    for (int e = 0; e < 2; e++) if (!at[e]) {
+        _snprintf_s(line, sizeof line, _TRUNCATE, " %s=\"tfe_ext.fire('%s', '%s', document)\"", EV[e], key, EVN[e]);
+        EmPuts(b, line);
+    }
+    EmPut(b, tagStop, (size_t)(end - tagStop));
+    return !b->bad;
+}
+static uintptr_t EmExtended(void *self, uintptr_t h, const char *key, const int *mods, int k)   // h's page with the extensions
+{
+    size_t n = 0;
+    char *t = EmSlurp(self, h, &n);
+    if (!t) { Log("ERROR menu files: %s.rml couldn't be read for its extensions", key); return 0; }
+    EmBuf b = { 0 };
+    if (!EmInject(&b, t, n, key, mods, k)) {
+        free(b.p);
+        Log("ERROR menu files: %s.rml hasn't the expected </head> and <body> - served without its extensions", key);
+        return EmServe(t, n);
+    }
+    free(t);
+    return EmServeBuf(&b);
+}
+// menu/tfe_ext/_tfe/<page>.lua (the helper, then that page's handlers cleared) or menu/tfe_ext/<mod>/<page>.lua (that mod's
+// menu/ext/<page>.lua, run in a function under pcall between tfe_ext.begin and finish: an error in it is printed and
+// doesn't leave begin's page set, and a file ending in return still loads)
+static uintptr_t EmExtFile(void *self, const char *rest)
+{
+    const char *sl = strchr(rest, '/');
+    size_t rn = strlen(rest);
+    if (!sl || rn < 5 || _stricmp(rest + rn - 4, ".lua") != 0) return 0;
+    char key[96];
+    size_t kl = rn - (size_t)(sl + 1 - rest) - 4;
+    if (kl == 0 || kl >= sizeof key) return 0;
+    memcpy(key, sl + 1, kl); key[kl] = 0;
+    if (!EmNameOk(key)) return 0;
+    EmBuf b = { 0 };
+    char line[300];
+    if ((size_t)(sl - rest) == 4 && _strnicmp(rest, "_tfe", 4) == 0) {
+        EmPuts(&b, EM_HELPER);
+        _snprintf_s(line, sizeof line, _TRUNCATE, "tfe_ext.reset(\"%s\")\n", key);
+        EmPuts(&b, line);
+        return EmServeBuf(&b);
+    }
+    int m = EmModFind(rest, (size_t)(sl - rest));
+    if (m < 0) return 0;
+    char rel[128];
+    _snprintf_s(rel, sizeof rel, _TRUNCATE, "menu/ext/%s.lua", key);
+    uintptr_t h = EmModOpen(self, m, rel);
+    size_t n = 0; char *t = h ? EmSlurp(self, h, &n) : NULL;
+    if (!t) return 0;
+    // same first line as the mod's: its line numbers stay
+    _snprintf_s(line, sizeof line, _TRUNCATE, "tfe_ext.begin(\"%s\", \"%s\") local tfe_ok_, tfe_err_ = pcall(function(...) ", g_emMod[m], key);
+    EmPuts(&b, line);
+    EmPut(&b, t, n);
+    _snprintf_s(line, sizeof line, _TRUNCATE, "\nend, ...) tfe_ext.finish() if not tfe_ok_ then print(\"tfe_ext: %s (menu/ext/%s.lua): \" .. tostring(tfe_err_)) end\n", g_emMod[m], key);
+    EmPuts(&b, line);
+    free(t);
+    return EmServeBuf(&b);
 }
 
 static void SettingsPageStart(void);   // v52, below
@@ -548,37 +957,65 @@ static uintptr_t EmOpenWrap(void *self, const void *str)   // game thread (RmlUi
         size_t cap = *(const size_t *)((const char *)str + 0x18);
         p = cap > 15 ? *(const char *const *)str : (const char *)str;
         while (n && (*p == '/' || *p == '\\')) { p++; n--; }
-        if (n < 6 || n > 200 || _strnicmp(p, "menu", 4) != 0 || (p[4] != '/' && p[4] != '\\') || EmCoopFile(p, n)) p = NULL;
+        if (n < 6 || n > 200 || _strnicmp(p, "menu", 4) != 0 || (p[4] != '/' && p[4] != '\\')) p = NULL;
     } __except (EXCEPTION_EXECUTE_HANDLER) { p = NULL; }
-    if (p) {
-        char path[sizeof EM_PREFIX + 208];
-        _snprintf_s(path, sizeof path, _TRUNCATE, EM_PREFIX "%.*s", (int)n, p);
-        for (char *c = path; *c; c++) if (*c == '\\') *c = '/';
-        uintptr_t h = EmOpenPath(self, path);
-        if (_stricmp(path + sizeof EM_PREFIX - 1, "menu/pre_shop.rml") == 0) {   // v51: the shop's rows tagged for this page, or not
-            // (review) the lists may be built before the page is read (co-op builds them first): tag them now too
-            if (h && !InterlockedExchange(&g_emShopPage, 1))
-                for (int k = 0; k < 3; k++) __try { ShopTag(k); } __except (EXCEPTION_EXECUTE_HANDLER) { }
-            if (!h) InterlockedExchange(&g_emShopPage, 0);   // the kpf switched off: the game's own page, untagged rows
-        }
-        if (h) {
-            if (g_emLogged < 40) { g_emLogged++; Log("menu files: %s served from tfengine.kpf", path + sizeof EM_PREFIX - 1); }
-            return h;
+    if (!p) return g_emNext(self, str);
+    char rel[208];
+    memcpy(rel, p, n); rel[n] = 0;
+    for (char *c = rel; *c; c++) if (*c == '\\') *c = '/';
+    EmModsRefresh();
+    if (_strnicmp(rel, "menu/tfe_ext/", 13) == 0) {   // the engine's own: never anyone else's
+        uintptr_t h = g_emCloseNext ? EmExtFile(self, rel + 13) : 0;
+        if (!h) Log("ERROR menu files: %s isn't there", rel);
+        return h;
+    }
+    if (_stricmp(rel, "menu/lua/modscript.lua") == 0 && g_emCloseNext) return EmModscript(self, str);
+    char key[96];
+    int ext[EM_MODS], k = 0;
+    if (g_emCloseNext && EmPageKey(rel, key, sizeof key)) {
+        char er[128];
+        _snprintf_s(er, sizeof er, _TRUNCATE, "menu/ext/%s.lua", key);
+        for (int m = g_emMods - 1; m >= 0; m--) {   // from the bottom of the list up: the first listed runs last
+            uintptr_t eh = EmModOpen(self, m, er);
+            if (eh) { EmCloseWrap(self, (void *)eh); ext[k++] = m; }
         }
     }
-    return g_emNext(self, str);
+    uintptr_t h = 0; int from = -1;
+    for (int m = 0; m < g_emMods && !h; m++) if ((h = EmModOpen(self, m, rel)) != 0) from = m;
+    if (_stricmp(rel, "menu/pre_shop.rml") == 0) {   // v51: the shop's rows tagged for tfengine.kpf's shop page, or not
+        if (from >= 0 && _stricmp(g_emMod[from], "tfengine") == 0) {
+            // (review) the lists may be built before the page is read (co-op builds them first): tag them now too
+            if (!InterlockedExchange(&g_emShopPage, 1))
+                for (int s = 0; s < 3; s++) __try { ShopTag(s); } __except (EXCEPTION_EXECUTE_HANDLER) { }
+        } else InterlockedExchange(&g_emShopPage, 0);   // another page: untagged rows
+    }
+    if (h && g_emLogged < 60) { g_emLogged++; Log("menu files: %s served from %s", rel, g_emMod[from]); }
+    if (!h) h = g_emNext(self, str);
+    if (h && k) {
+        char who[512] = "";
+        for (int i = 0; i < k; i++) { if (i) strncat_s(who, sizeof who, ", ", _TRUNCATE); strncat_s(who, sizeof who, g_emMod[ext[i]], _TRUNCATE); }
+        if (g_emLogged < 60) { g_emLogged++; Log("menu files: %s with the extensions of %s (run in that order)", rel, who); }
+        h = EmExtended(self, h, key, ext, k);
+        if (!h) h = from >= 0 ? EmModOpen(self, from, rel) : g_emNext(self, str);   // (review) couldn't be read: the page as it is
+    }
+    return h;
 }
 
 static void InstallMenuFiles(unsigned char *img)   // DllMain: no game threads yet
 {
-    if (!RVA_RMLFILE_VT) { Log("menu files: the RmlUi file interface wasn't found - the engine's menu pages are off"); return; }
+    if (!RVA_RMLFILE_VT) { Log("menu files: the RmlUi file interface wasn't found - the mods' menu pages are off"); return; }
     if (g_gameDir[0]) {   // v52 (review): an older run's values must not stand in for this one's (the page reads this file)
         char st[MAX_PATH]; _snprintf_s(st, sizeof st, _TRUNCATE, "%s\\tfengine\\state.lua", g_gameDir); DeleteFileA(st);
     }
-    // v54: a shared slot (HookSlot): a plugin's hook on it (Taffer's Co-op's) goes in later and calls this one next
+    // v54: shared slots (HookSlot): a plugin's hook on Open (Taffer's Co-op's) goes in later and calls this one next
     if (!HookSlot((void **)(img + RVA_RMLFILE_VT + 8), (void *)EmOpenWrap, (void *volatile *)&g_emNext, "menu files (RmlUi Open)")) return;
-    Log("menu files: menu/ files are read from tfengine.kpf first");
+    Log("menu files: menu/ files are read from the enabled mods first");
     InterlockedOr(&g_tfeFeat, FEAT_MENU);
+    // v55: Close, for the files the engine makes (merged modscript.lua, pages with extensions)
+    if (HookSlot((void **)(img + RVA_RMLFILE_VT + 0x10), (void *)EmCloseWrap, (void *volatile *)&g_emCloseNext, "menu files (RmlUi Close)")) {
+        Log("menu files: every mod's modscript.lua and page extensions (menu/ext/<page>.lua) on");
+        InterlockedOr(&g_tfeFeat, FEAT_EXT);
+    } else g_emCloseNext = NULL;
 }
 
 // --- The settings page (v52) ------------------------------------------------------------------------------------------
@@ -629,11 +1066,12 @@ static void SettingsStateWrite(void)
         "tfengine = { version = \"%s\", file = %s,\r\n"
         "  shopSort = %d, shopOrder = %s, shopBoxes = %d, shopRibbon = %d, shopItems = %s,\r\n"
         "  unsaved = %s, plugins = { %s },\r\n"
-        "  feat = { pictures = %s, overlay = %s, icons = %s, lists = %s, menu = %s, cmds = %s } }\r\n",
+        "  feat = { pictures = %s, overlay = %s, icons = %s, lists = %s, menu = %s, cmds = %s, ext = %s } }\r\n",
         TFE_VERSION, fileQ, EngineSettingInt("shopSort", 1) ? 1 : 0, ord, g_stBoxes ? 1 : 0, g_stRibbon ? 1 : 0, itemsQ,
         g_tsUnsaved ? "true" : "false", plug,
         (f & FEAT_PICTURES) ? "true" : "false", (f & FEAT_OVERLAY) ? "true" : "false", (f & FEAT_ICONS) ? "true" : "false",
-        (f & FEAT_LISTS) ? "true" : "false", (f & FEAT_MENU) ? "true" : "false", (f & FEAT_CMDS) ? "true" : "false");
+        (f & FEAT_LISTS) ? "true" : "false", (f & FEAT_MENU) ? "true" : "false", (f & FEAT_CMDS) ? "true" : "false",
+        (f & FEAT_EXT) ? "true" : "false");
     if (n < 0) return;
     HANDLE h = CreateFileA(path, GENERIC_WRITE, FILE_SHARE_READ, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
     if (h == INVALID_HANDLE_VALUE) { Log("settings page: ERROR %s can't be written (%lu)", path, GetLastError()); return; }

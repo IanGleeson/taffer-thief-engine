@@ -59,3 +59,41 @@ Other native mods load as plugins of the engine instead of each needing its own 
 - In the game (run p1, D:\ThiefTest, co-op out of mod_path, hello.dll): loaded before the game, its commands and the menus
   event at the first menu file, the Plugins tab shows "Hello (example) 1.0.0", the Bafford shop sorted with ribbons and
   each list build passing both wrappers (hello's, then the engine's), buying works; 0 ERROR.
+
+### 1.2.0: menu files from every mod, every modscript.lua, page extensions (v55; 18 December 2026)
+
+The game reads menu pages only from base.kpf, <game>\local (with -local) and a campaign's root; mod kpfs are mounted
+(mods/<name>/...) but never asked. tfe_fixes.c's menu-file route (v50: tfengine.kpf only) now covers every enabled mod.
+- Mod order from cam_mod.ini's mod_path (re-read when its time changes; kpf:/mods/<name> -> mods/<name>/, workshop:<id> ->
+  mods/<id>/, unconfirmed). A menu/ path is tried in each mod in that order, then the game's; misses cached per list.
+- menu/lua/modscript.lua (main, main_extras, tpl_dialog load it; one copy used to hide the rest): served as one file, the
+  game's or campaign's copy first, then every mod's in mod order, each `load` + `pcall` on its own.
+- Page extensions: <page>.rml (a page directly under menu/, not tpl_*) is served with `<script src="tfe_ext/_tfe.lua">`
+  and one `tfe_ext/<mod>/<page>.lua` per mod with menu/ext/<page>.lua, before </head>, and `tfe_ext.fire(page, ev,
+  document)` after the body's own onload / onshow (an attribute of its own when there is none). The mod's file is served
+  wrapped in tfe_ext.begin / finish, so `tfe_ext.on("load" | "show", fn)` knows its mod and page and a reloaded page
+  replaces its handlers. Plain Lua: no Lua bridge needed.
+- Files the engine makes: handles with the game's layout (data, owner NULL, pos, size; the game's Read / Seek / Tell /
+  Length use only those, disassembled), and only Close hooked (shared slot) to free ours. FEAT_EXT; Engine tab rows
+  "Menu pages from mods", "Page extensions". docs/menu-mods.md.
+- Offline: the injection run on the game's main, main_extras and pre_shop pages (scratchpad mx/inject_test.c), the merged
+  modscript and the helper run in a Lua 5.4 built from source (parts isolated, `]]` in a mod's text, handlers not
+  doubled on reload, errors printed).
+- In the game (run q1, D:\ThiefTest, co-op out, test kpfs tfmenutest + tfmenutest2 first in mod_path): the main menu's
+  Campaign button "Ext load 1, modscript +2, show 1" (merged modscript, both mods' extensions in order, load then show),
+  "show 2/3" on each return, "Vault (ext)" on tfengine.kpf's own Extras page, tfmenutest2's dialog_quit.rml over the
+  game's; no errors. Run v55a (co-op 0.17.0, pages from tfcoop.kpf): see taffer-thief-coop's devlog.
+- Review (subagent, read-only) and fixes: the body tag's attributes are walked (name, value skipped whole): "onload" text
+  inside another attribute's value had made a negative length and an out-of-bounds copy (a crash on such a page); an
+  unquoted onload/onshow serves the page unextended. An extension file runs in a function under pcall between begin and
+  finish (a file ending in `return` loads; an error is printed and leaves no page set). The helper is served per page
+  (tfe_ext/_tfe/<page>.lua) and clears that page's handlers, so a mod switched off mid-session loses its. strcat_s
+  (aborts the game on a full buffer) replaced; cam_mod.ini's time kept only after a read; names can't start with '.';
+  load(..., "t"); a page that can't be read is opened again plainly, a modscript.lua that can't be put together falls
+  back to the game's. Order (design point the review raised: tfcoop is first in the list, so other mods' modscript.lua
+  ran after co-op's and could undo its hooks): the game's / campaign's first, then the mods from the bottom of the list
+  up, so the first listed runs last and its changes win, as its files do; page extensions the same.
+- Offline again (scratchpad mx/route_test.c: a fake file interface over in-memory files, EmOpenWrap end to end, fake
+  cam_mod.ini): the review's crash case extended right, an unquoted handler left alone, scripts bottom-up, no handle left
+  open; in Lua 5.4: modscript order game, second, first with second's error printed; second's extension error printed
+  with its own line number; a file ending in `return true` loads; second switched off -> its handler gone.

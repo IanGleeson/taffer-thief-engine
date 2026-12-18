@@ -1,4 +1,4 @@
-TAFFER'S ENGINE  1.1.0
+TAFFER'S ENGINE  1.2.0
 ======================
 
 WHAT IT DOES
@@ -25,6 +25,12 @@ WHAT IT DOES
     Plugins - the plugins dxgi.dll loaded (see PLUGINS below), with their
               versions.
 
+  dxgi.dll also reads menu pages from every mod that is on in Extras >
+  Mods (the game only reads its own), runs every mod's modscript.lua (the
+  game ran only the first it found), and lets mods add to a game page
+  instead of replacing it. Taffer's Co-op's page comes in this way. For
+  modders: docs/menu-mods.md in the engine's repository.
+
   dxgi.dll's other fixes work without this mod: Extras > Mods shows each
   mod's picture, a mod's HUD icon no longer blanks another's picture when it
   is removed, shop rows scrolled in with the mouse wheel get their pictures,
@@ -32,11 +38,12 @@ WHAT IT DOES
   first offers each item.
 
 KNOWN LIMITATIONS
-  - Needs the dxgi.dll from Taffer's Engine 1.1.0 or later in the game
+  - Needs the dxgi.dll from Taffer's Engine 1.2.0 or later in the game
     folder (Taffer's Co-op's download includes it). Without it the shop and
     the Extras page are the game's own.
   - This mod's shop and Extras pages replace the game's. A fan mission's
-    own versions of those two pages don't show while it is enabled.
+    or another mod's own versions of those two pages don't show while it
+    is enabled (a mod listed above it in Extras > Mods wins).
 
 SETTINGS
   The settings page writes them to
@@ -75,4 +82,4 @@ Problems? dxgi.dll's log is tfengine_<number>.log in
   "settings page" and "plugins". A plugin may write a log of its own
   there (Taffer's Co-op: tfcoop_<number>.log).
 
-by Taffer - version 1.1.0
+by Taffer - version 1.2.0

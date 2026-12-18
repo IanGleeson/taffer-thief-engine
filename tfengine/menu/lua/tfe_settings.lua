@@ -25,7 +25,8 @@ local HELP = {
     overlay = "Removing one script overlay item (a mod's HUD icon) no longer blanks or swaps another's picture. Off: this game version moved the code it needs.",
     icons = "Shop rows scrolled into view with the mouse wheel get their item pictures. Off: this game version moved the code it needs.",
     lists = "Lets the shop's lists be sorted and lets this mod's shop page mark rows. Off: this game version moved the code it needs.",
-    menu = "Loads this mod's menu pages (this page, the shop page) while it is on in Extras > Mods.",
+    menu = "Loads menu pages from every mod that is on in Extras > Mods, in the order of its list (this mod's shop and settings pages among them).",
+    ext = "Runs every mod's modscript.lua, not only the first one found, and lets mods add to a game page (menu/ext/<page>.lua) instead of replacing it.",
     cmds = "Lets this page change the settings. Off: the game's console wasn't found.",
 }
 
@@ -151,7 +152,8 @@ function tfe.render()
             .. row("overlay", "Overlay picture fix", on(f.overlay), false)
             .. row("icons", "Shop icons after a scroll", on(f.icons), false)
             .. row("lists", "Shop lists", on(f.lists), false)
-            .. row("menu", "Menu pages", on(f.menu), false)
+            .. row("menu", "Menu pages from mods", on(f.menu), false)
+            .. row("ext", "Page extensions", on(f.ext), false)
             .. row("cmds", "Settings page", on(f.cmds), false)
             .. row("file", "Settings file", "tfengine.txt", false)
         if tfe.focus_key == "file" then

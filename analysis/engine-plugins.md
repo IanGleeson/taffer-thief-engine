@@ -6,6 +6,15 @@ change menu pages without replacing each other's files. Static research only (he
 every RVA below needs a sigs.txt entry and make_sigs.py for the current build). Scratch decompiles in that day's
 scratchpad (menu/*.c).
 
+## Status (18 December 2026)
+
+- Built: the plugin loader and interface (design 2, engine 1.1.0, tfe_api.h / tfe_plugins.c), with Taffer's Co-op as
+  tfcoop.dll (design 3); menu files from every enabled mod, every mod's modscript.lua, and page extensions (design 4,
+  engine 1.2.0, without the Lua bridge: the extension helper is plain Lua), with Taffer's Co-op's pages moved into
+  tfcoop.kpf (no more <game>\local). Docs: docs/plugins.md, docs/menu-mods.md.
+- Still open: the Lua bridge (finding 1, 5: a `tfe` table of C functions; would replace the settings page's state.lua),
+  LoadFile for SVG pictures (finding 8), the data-driven shop (design 5), the Workshop mount name (finding 7).
+
 ## Findings
 
 ### 1. The menu Lua can get functions from the DLL

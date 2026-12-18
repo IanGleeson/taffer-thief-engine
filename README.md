@@ -8,6 +8,7 @@ Fixes and additions for Thief: The Dark Project Remastered that work at the engi
 - **Script overlays stay right.** Removing one script overlay item, such as a mod's HUD icon, no longer blanks the picture of another or gives it a third item's picture.
 - **Shop pictures after a scroll.** Shop rows scrolled into view with the mouse wheel get their item pictures.
 - **A sorted shop.** The shop's lists are sorted by type (arrows, bombs and thrown tools, potions, tools, maps and notes, everything else), then in the order the campaign first offers each item. Black Market offers come right after the regular item.
+- **Menu pages from every mod.** The game never reads menu pages from mods. With the engine, any mod that is on in Extras > Mods can replace a menu file, every mod's `modscript.lua` runs (the game's hook for mods had room for one), and a mod can add to a page with `menu/ext/<page>.lua` instead of replacing it. See [docs/menu-mods.md](docs/menu-mods.md).
 - **Plugins.** Other native mods load as plugins (DLLs in `tfengine\plugins` in the game folder) instead of each needing its own `dxgi.dll`, and can hook the same game functions without breaking each other. Taffer's Co-op is one. See [Plugins](#plugins).
 - **With Taffer's Engine enabled in Extras > Mods:** Taffer's Economy's saved gold and the fence's cuts sit in boxes beside Cash instead of in your starting gear, Black Market offers carry a ribbon, and Extras > Taffer's Engine has a settings page.
 
@@ -49,6 +50,7 @@ Windows loads a `dxgi.dll` from the game folder into the game in place of its ow
 - `tfe_main.c`: the `dxgi.dll` (start-up).
 - `tfe_core.c`: the exports, logs, settings, the address resolver's use, code patching and the shared hooks, the game's services and console commands.
 - `tfe_api.h`, `tfe_plugins.c`: the plugin interface and the loader; `docs/plugins.md`, `examples/hello/`.
+- `docs/menu-mods.md`: menu pages, modscript.lua and page extensions in a kpf mod.
 - `tfe_fixes.c`: the fixes and features above, and the menu-file route that reads `tfengine.kpf`'s pages.
 - `tfe_sigs.c`, `tfe_sigs.h`, `sigs/`: the game addresses by byte pattern.
 - `tfengine/`: the mod's files (menu pages, the ribbon picture and the Mods-page picture with their sources in `art_src/`).
