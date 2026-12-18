@@ -34,16 +34,18 @@ end)
 - The page's own Lua tables (`main`, `shop`, `gscript` ...) are already defined when your file runs, so you can also wrap one of their functions. Save the original first, call it from yours, and only wrap once.
 - When the page loads again, its handlers start afresh from the extension files, so yours aren't added twice, and a mod switched off in the meantime has none.
 - Call `tfe_ext.on` while your file runs, not later from inside a handler.
+- **Styles (1.7.0):** `menu/ext/<page>.rcss` beside it is linked into the page after the page's own stylesheets, in the same order as the scripts, so the mod listed first comes last and its rules win where two mods style the same thing. A page extension can't add a stylesheet from Lua, so this is the way to give a page your look. It works without a `.lua` too. Pictures in it need absolute paths, as everywhere in the menus: write `/mods/@self/menu/assets/x.png` and the engine puts in the name your mod is mounted under (its kpf's name, or a Steam Workshop item's number).
 
 ## 4. Asking the engine and plugins: tfe_call
 
 The menus' Lua has one function from the engine, `tfe_call(name, ...)`, with text in and text out. Numbers and booleans arrive as text, and you get `nil` when there is no answer.
 
 - `tfe_call("engine.version")`: Taffer's Engine's version, e.g. `"1.3.0"`.
-- `tfe_call("engine.state")`: Lua source returning a table of the engine's settings and features (the settings page uses it): `load(tfe_call("engine.state"))()`.
+- `tfe_call("engine.state")`: Lua source returning a table of the engine's version and features (the settings page uses it): `load(tfe_call("engine.state"))()`.
 - `tfe_call("engine.setting", key)`: one setting's value as text, `nil` when it isn't set. A mod's own are `<mod>.<key>` (1.5.0).
-- `tfe_call("engine.set", key, value)`: changes one of the engine's settings, or (1.5.0) a mod's own, `<mod>.<key>`. It returns `"ok"`, or why not.
+- `tfe_call("engine.set", key, value)`: changes a mod's setting, `<mod>.<key>` (1.5.0; the engine itself has none since 1.7.0). It returns `"ok"`, or why not.
 - `tfe_call("engine.modsettings")`: Lua source of the settings mods and plugins declare (1.5.0).
+- `tfe_call("shop.rows", list)`: Lua source of one of the shop's lists, `"starting"`, `"cart"` or `"wares"` (1.7.0; [shop.md](shop.md)).
 - `tfe_call("<plugin>.<name>", ...)`: a function a plugin added (docs/plugins.md), e.g. `tfe_call("hello.greet", "Garrett")`.
 
 A mod's settings, and how to put them on the settings page, are in [settings.md](settings.md).

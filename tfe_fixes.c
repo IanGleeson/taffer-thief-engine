@@ -4,11 +4,10 @@
 //  - the overlay destroy fix (v47, EngineFeatures: always): destroying one script overlay item no longer blanks another;
 //  - 256 overlay items (v60), pictures past 15 a frame (v61), 1024 overlay bitmaps (v62; always): scripts' overlay items;
 //  - the shop icon fix (v48, EngineFeatures: always): rows scrolled in with the mouse wheel get their item pictures;
-//  - the shop sort (v49, EngineFeatures; setting shopSort): the shop's lists sorted by type;
+//  - the shop's lists (v49 sort, v67 a mod's "sort" block and "tags" rules, EngineFeatures): sorted and tagged for the mods;
 //  - menu files from every mod (v50 tfengine.kpf's, v55 every enabled mod's, EngineFeatures): menu/ files are read from the
 //    enabled mods first, every mod's modscript.lua is run, and mods add to game pages with menu/ext/<page>.lua;
-//  - the shop page's row tags (v51, with the shop sort's list wrapper): Black Market rows and the info lines marked for
-//    tfengine.kpf's shop page (boxes beside Cash, a ribbon);
+//  - the shop page's row tags (v51; v67 the mods' rules): each row's tags become its classes on tfengine.kpf's shop page;
 //  - LogSplit (test runs): each copy's own engine log.
 // v46 (16 December 2026): split out of dxgi_proxy.c, the code moved as it was.
 
@@ -813,8 +812,8 @@ static void InstallShopIconFix(unsigned char *img)   // DllMain: no game threads
 // Row: +0 list kind, +8 the name (MSVC std::string: text inline under 16 characters, size +0x18, capacity +0x20; not
 // self-referential, so rows move byte for byte), +0x28 a second string, +0x48 the item's object id, +0x4C / +0x50 numbers.
 // Order: by type - each row's family (the most specific family archetype it inherits from: Object.InheritsFrom through the
-// object script service), the families in the order of the setting shopOrder - then (v58, user: the default) by price,
-// cheapest first (+0x4C), the item order breaking ties; or (shopSortBy=campaign, v49's) by each item's place in the item
+// object script service), the families in the sort block's "order" - then (v58, user: the default) by price,
+// cheapest first (+0x4C), the item order breaking ties; or ("by": "campaign", v49's) by each item's place in the item
 // order (a row takes the place of the most specific entry it inherits from, so an item built on one sorts with it; one
 // built on none goes to the end of its family). Then by name, a marked row (a Black Market offer) right after the plain one
 // of the same name, whatever it costs; a stand-in row (a Black Market "deal": an object sold in place of another, which a
@@ -826,9 +825,13 @@ static void InstallShopIconFix(unsigned char *img)   // DllMain: no game threads
 //     "items":    [ { "archetype": "TP_FlareArrow", "after": "Noise" }, { "archetype": "X", "before": "Flashbomb" } ],
 //     "standins": [ { "archetype": "TP_BMSlot1", "quest": "tp_bm_s1" } ],
 //     "markers":  [ " (Black Market" ],
-//     "boxes":    [ { "archetype": "TP_PurseLabel", "caption": "Saved gold" } ] }
-// Settings (tfengine.txt): shopSort=0 leaves the game's order; shopOrder = the families' names in order; shopSortBy = price
-// (the default) or campaign, within a family; shopItems = archetype names that come first, in that order.
+//     "tags":     [ { "tag": "ec-bm", "nameContains": " (Black Market", "when": "@self.shopRibbon" } ],
+//     "sort":     { "on": "@self.shopSort", "by": "price", "order": "@self.shopOrder" } }
+// v67 (1.7.0): the engine has no shop settings of its own. It sorts only when an enabled mod's shop.json has a "sort" block
+// (Taffer's Tweaks): its values, each a literal or "@<owner>.<key>" (a setting, the declared default when unset), say
+// whether to sort ("on"), within a family by price or campaign order ("by"), the families' order ("order") and archetype
+// names that come first ("first"). The first mod in the list with a "sort" block counts. Rows are tagged by the mods'
+// "tags" rules (ShopTag). docs/shop.md.
 #define SS_ROW 0x58
 static volatile long g_emShopPage;   // v51: the shop page in use is tfengine.kpf's (InstallMenuFiles) - rows get tagged
 #define SS_MAX 256
@@ -836,18 +839,24 @@ static volatile long g_emShopPage;   // v51: the shop page in use is tfengine.kp
 #define SD_FAM_ARCHS 8
 #define SD_ITEMS 192
 #define SD_STANDINS 32
-#define SD_BOXES 8
+#define SD_TAGS 64
+#define SD_TAG_ARCHS 24
 #define SD_MARKERS 4
 #define SD_NAME 48
 typedef struct { char name[24], label[48], arch[SD_FAM_ARCHS][SD_NAME]; int narch; } SdFamily;
 static SdFamily g_sdFam[SD_FAMS];
 static int g_sdFams, g_sdOther;            // g_sdOther: "other", for a row of no family
-static char g_sdItem[SD_ITEMS][SD_NAME];   // the item order the mods made (before shopItems)
+static char g_sdItem[SD_ITEMS][SD_NAME];   // the item order the mods made (before the sort block's "first")
 static int g_sdItems;
 static struct { char arch[SD_NAME], quest[32]; } g_sdStand[SD_STANDINS];
 static int g_sdStands;
-static struct { char arch[SD_NAME], caption[64]; } g_sdBox[SD_BOXES];
-static int g_sdBoxes;
+// v67: tag rules (shop.json "tags"): a row that matches gets the rule's tags (classes on the shop page), in the order of the
+// mod list; in a group only the most specific match counts. when: a setting ("@<owner>.<key>") that has to be on.
+typedef struct { char tag[48], arch[SD_TAG_ARCHS][SD_NAME], obj[4][SD_NAME], contains[SD_NAME], after[16], group[24], when[80], mod[48];
+                 int narch, nobj; } SdTag;
+static SdTag g_sdTag[SD_TAGS];
+static int g_sdTags;
+static struct { int have; char mod[48], on[80], by[80], order[512], first[600]; } g_sdSort;   // v67: the "sort" block in use
 static char g_sdMarker[SD_MARKERS][SD_NAME];
 static int g_sdMarkers;
 static int g_sdGenLoaded = -1;             // the mod list (g_emGen) the data was made for
@@ -865,18 +874,16 @@ static const char *const SD_GAME_ITEMS[] = {
     "Papyrus",                                                                        // maps
 };
 #define SS_ITEMS_MAX (SD_ITEMS + 32)
-static char g_ssItemBuf[1024];                 // the setting shopItems (names cut in place)
-static const char *g_ssItem[SS_ITEMS_MAX];     // the order in use: shopItems first, then the mods' order without those
+static char g_ssItemBuf[1024];                 // the sort block's "first" (names cut in place)
+static const char *g_ssItem[SS_ITEMS_MAX];     // the order in use: "first" first, then the mods' order without those
 static int g_ssItems;
 #define SS_UNLISTED 10000                      // the place of a row that inherits from no list entry
 typedef void (*LoadoutListFn)(void *, int, int);
 static LoadoutListFn g_ssOrig;
 static int g_ssRank[SD_FAMS];       // family -> place in the order
-static char g_ssOrderSetting[256];  // shopOrder as set (applied to the families the mods bring)
+static char g_ssOrderSetting[512];  // the families' order in use ("order" of the sort block, applied to the families there are)
 static volatile long g_ssLogged;
-static int g_ssOn;                  // v51: the sort (setting shopSort); the wrapper is in for the shop page's tags too
-static int g_ssByPrice = 1;         // v58: within a family by price (shopSortBy=price, the default) or by the item order (campaign)
-static int g_stBoxes = 1, g_stRibbon = 1;   // v52: the shop page's info boxes / Black Market ribbon (shopBoxes, shopRibbon)
+static int g_ssByPrice = 1;         // v58: within a family by price (the default) or by the item order (campaign)
 static void SdLoad(void);           // below the menu-file route (it reads the mods' files through it)
 
 typedef int *(*ObjNamedFn)(void *, int *, const char *);
@@ -908,6 +915,45 @@ static int SsCmp(const char *a, size_t an, const char *b, size_t bn)   // case-i
     return c ? c : (an < bn ? -1 : an > bn ? 1 : 0);
 }
 
+// the stand-ins' archetypes and the items they stand in for now (archetype ids, from the mission's quest values)
+static int g_ssStandArch[SD_STANDINS], g_ssStandFor[SD_STANDINS];
+static void SsStandIns(void **svc)
+{
+    void **q = NULL;
+    __try { q = QuestIface(); } __except (EXCEPTION_EXECUTE_HANDLER) { q = NULL; }
+    for (int s = 0; s < g_sdStands; s++) {
+        g_ssStandArch[s] = SsNamed(svc, g_sdStand[s].arch); g_ssStandFor[s] = 0;
+        __try { if (g_ssStandArch[s] && q && QuestExists(q, g_sdStand[s].quest)) g_ssStandFor[s] = QuestGet(q, g_sdStand[s].quest); } __except (EXCEPTION_EXECUTE_HANDLER) { g_ssStandFor[s] = 0; }
+    }
+    QuestRelease(q);
+}
+static int SsItemOf(void **svc, int obj)   // what a row stands for: a stand-in's item (an archetype id, negative), else its object
+{
+    if (!obj) return 0;
+    int a = SsArchetype(svc, obj);
+    for (int s = 0; a && s < g_sdStands; s++) if (g_ssStandArch[s] == a && g_ssStandFor[s] < 0) return g_ssStandFor[s];
+    return obj;
+}
+static int g_ssFamArch[SD_FAMS][SD_FAM_ARCHS];
+static void SsFamilies(void **svc) { for (int f = 0; f < g_sdFams; f++) for (int a = 0; a < g_sdFam[f].narch; a++) g_ssFamArch[f][a] = SsNamed(svc, g_sdFam[f].arch[a]); }
+static int SsFamilyOf(void **svc, int item)   // the most specific family archetype it inherits from (SsFamilies first); "other" when none
+{
+    int bestF = -1, bestA = 0;
+    for (int f = 0; item && f < g_sdFams; f++)
+        for (int a = 0; a < g_sdFam[f].narch; a++) {
+            int arch = g_ssFamArch[f][a];
+            if (!arch || !SsInherits(svc, item, arch)) continue;
+            if (bestF < 0 || SsInherits(svc, arch, bestA)) { bestF = f; bestA = arch; }
+        }
+    return bestF < 0 ? g_sdOther : bestF;
+}
+static const char *SsFind(const char *s, size_t n, const char *what)   // what in s[0..n), case ignored; NULL when not
+{
+    size_t w = strlen(what);
+    for (size_t i = 0; w && i + w <= n; i++) if (_strnicmp(s + i, what, w) == 0) return s + i;
+    return NULL;
+}
+
 static void ShopSort(int kind)
 {
     if (kind < 0 || kind > 2) return;
@@ -920,40 +966,20 @@ static void ShopSort(int kind)
     void **svc = *(void ***)(g_exe + RVA_OBJSRV_PTR);
     if (!svc) return;
     SdLoad();
-    static int famArch[SD_FAMS][SD_FAM_ARCHS];
-    for (int f = 0; f < g_sdFams; f++) for (int a = 0; a < g_sdFam[f].narch; a++) famArch[f][a] = SsNamed(svc, g_sdFam[f].arch[a]);
-    static int standArch[SD_STANDINS], standFor[SD_STANDINS];
-    void **q = NULL;
-    __try { q = QuestIface(); } __except (EXCEPTION_EXECUTE_HANDLER) { q = NULL; }
-    for (int s = 0; s < g_sdStands; s++) {
-        standArch[s] = SsNamed(svc, g_sdStand[s].arch); standFor[s] = 0;
-        __try { if (standArch[s] && q && QuestExists(q, g_sdStand[s].quest)) standFor[s] = QuestGet(q, g_sdStand[s].quest); } __except (EXCEPTION_EXECUTE_HANDLER) { standFor[s] = 0; }
-    }
-    QuestRelease(q);
+    SsFamilies(svc);
+    SsStandIns(svc);
     static int itemArch[SS_ITEMS_MAX];
     for (int e = 0; e < g_ssItems; e++) itemArch[e] = SsNamed(svc, g_ssItem[e]);   // 0: not in this game (a mod that's off)
     static struct { int fam, bm, idx, place, price; size_t len, base; const char *name; } k[SS_MAX];   // game thread only
     for (int i = 0; i < n; i++) {
         const unsigned char *r = begin + (size_t)i * SS_ROW;
-        int obj = *(const int *)(r + 0x48);
-        if (obj) {   // a stand-in: sorted as the item it stands in for (an archetype id, negative)
-            int a = SsArchetype(svc, obj);
-            for (int s = 0; a && s < g_sdStands; s++) if (standArch[s] == a && standFor[s] < 0) { obj = standFor[s]; break; }
-        }
+        int obj = SsItemOf(svc, *(const int *)(r + 0x48));   // a stand-in: sorted as the item it stands in for
         k[i].idx = i;
         k[i].price = *(const int *)(r + 0x4C);   // v58: the data model's price
         k[i].name = SsName(r, &k[i].len);
         k[i].base = SsBaseLen(k[i].name, k[i].len);
         k[i].bm = k[i].base < k[i].len;
-        // its family: the most specific family archetype it inherits from
-        int bestF = -1, bestA = 0;
-        for (int f = 0; obj && f < g_sdFams; f++)
-            for (int a = 0; a < g_sdFam[f].narch; a++) {
-                int arch = famArch[f][a];
-                if (!arch || !SsInherits(svc, obj, arch)) continue;
-                if (bestF < 0 || SsInherits(svc, arch, bestA)) { bestF = f; bestA = arch; }
-            }
-        k[i].fam = bestF < 0 ? g_sdOther : bestF;
+        k[i].fam = SsFamilyOf(svc, obj);   // its family: the most specific family archetype it inherits from
         // its place: the most specific list entry it inherits from (one that no other matching entry inherits from)
         int best = -1;
         for (int e = 0; obj && e < g_ssItems; e++) {
@@ -999,14 +1025,16 @@ static void ShopSort(int kind)
     memcpy(begin, tmp, (size_t)n * SS_ROW);   // whole rows moved; nothing points into them (see above)
     free(tmp);
 }
-// v51: rows tagged for the engine's shop page (tfengine.kpf menu/pre_shop.rml), only while that page is the one served.
-// A row's second string (+0x28) is the data model's "desc", which the game's page never shows (the description below the
-// lists is the selected object's own, looked up by id), so it carries a tag the page can test with ==:
-//   "tfe:bm" a marked row (its name has a marker, " (Black Market"): the page gives it a ribbon;
-//   "tfe:b1" .. "tfe:b8" the starting gear's info boxes (v57: the mods' "boxes", in mod order): the page shows each in a box
-//   beside Cash, its caption written into the page as it is served (EmShopPage), so the name keeps only the part after ": ".
-// Strings are changed in place and only made shorter, or a tag written into a string with room for it (MSVC strings
-// have room for 15 characters at least), so nothing is allocated or freed.
+// v67: the rows' tags (v51-v66: fixed ones, "tfe:bm" and "tfe:b1".."tfe:b8", for this kpf's boxes and ribbon). A row's
+// second string (+0x28) is the data model's "desc", which the game's page never shows (the description below the lists is
+// the selected object's own, looked up by id). While tfengine.kpf's shop page is the one served, it holds the row's tags,
+// space-separated, and the page binds it to the row's classes: the tags of every "tags" rule the row matches, in the order
+// of the mod list (in a group only the most specific match). A rule matches a row by an object name (the row's own object),
+// an archetype the row's item inherits from (a stand-in counts as its item), or text in its name; "when" names a setting
+// that has to be on. Strings are changed in place and never made longer than they have room for (the game's own allocator
+// owns them, so the engine can't give them more): a row's tags share its desc's room, 15 characters at least (a description
+// usually leaves far more), and tags that don't fit are left out (logged). "nameAfter" cuts the row's name to the part
+// after that text (Taffer's Economy's boxes show "3093g" under the caption "Saved gold").
 static void StSet(unsigned char *s, const char *text, size_t n)   // an MSVC std::string at s, given text that fits
 {
     size_t cap = *(size_t *)(s + 0x18);
@@ -1015,63 +1043,122 @@ static void StSet(unsigned char *s, const char *text, size_t n)   // an MSVC std
     memmove(d, text, n); d[n] = 0;
     *(size_t *)(s + 0x10) = n;
 }
+static void MsLoad(void);
+static int MsFind(const char *full);
+static void MsValue(int ri, char *out, size_t on);
+// a value of a shop.json "sort" or "when": a literal, or "@<owner>.<key>" for a setting (a declared one's value or default);
+// "@self.<key>" is a setting of the mod the file comes from (mod: its name in the mod list, a Workshop item's number too)
+static void SdValue(const char *spec, const char *mod, char *out, size_t n, const char *def)
+{
+    if (!spec || !spec[0]) { strncpy_s(out, n, def, _TRUNCATE); return; }
+    if (spec[0] != '@') { strncpy_s(out, n, spec, _TRUNCATE); return; }
+    char full[160];
+    if (!_strnicmp(spec + 1, "self.", 5) && mod && mod[0]) _snprintf_s(full, sizeof full, _TRUNCATE, "%s.%s", mod, spec + 6);
+    else strncpy_s(full, sizeof full, spec + 1, _TRUNCATE);
+    MsLoad();
+    int ri = MsFind(full);
+    if (ri >= 0) { char v[520]; MsValue(ri, v, sizeof v); strncpy_s(out, n, v, _TRUNCATE); return; }
+    if (!EngineSetting(full, out, n, NULL)) strncpy_s(out, n, def, _TRUNCATE);
+}
+static int SdOn(const char *spec, const char *mod, int def)
+{
+    char v[16];
+    SdValue(spec, mod, v, sizeof v, def ? "1" : "0");
+    return !_stricmp(v, "1") || !_stricmp(v, "on") || !_stricmp(v, "yes") || !_stricmp(v, "true");
+}
 static void ShopTag(int kind)
 {
     if (kind < 0 || kind > 2 || !g_ssOrig) return;   // the wrapper's checks passed (lists, rows, object service)
     unsigned char **v = (unsigned char **)(g_exe + RVA_LOADOUT_LISTS + kind * 0x18);
     unsigned char *begin = v[0], *end = v[1];
     if (!begin || end <= begin || (size_t)(end - begin) % SS_ROW) return;
-    SdLoad();
-    int n = (int)((end - begin) / SS_ROW), info[SD_BOXES] = { 0 };
     void **svc = *(void ***)(g_exe + RVA_OBJSRV_PTR);
-    if (kind == 0 && svc && g_stBoxes) for (int i = 0; i < g_sdBoxes; i++) info[i] = SsNamed(svc, g_sdBox[i].arch);
+    if (!svc) return;
+    SdLoad();
+    SsStandIns(svc);
+    int n = (int)((end - begin) / SS_ROW);
+    static int active[SD_TAGS], archId[SD_TAGS][SD_TAG_ARCHS], objId[SD_TAGS][4];   // game thread only
+    static volatile long dropped;
+    for (int t = 0; t < g_sdTags; t++) {
+        active[t] = !g_sdTag[t].when[0] || SdOn(g_sdTag[t].when, g_sdTag[t].mod, 0);
+        for (int a = 0; a < g_sdTag[t].narch; a++) archId[t][a] = active[t] ? SsNamed(svc, g_sdTag[t].arch[a]) : 0;
+        for (int o = 0; o < g_sdTag[t].nobj; o++) objId[t][o] = active[t] ? SsNamed(svc, g_sdTag[t].obj[o]) : 0;
+    }
     for (int r = 0; r < n; r++) {
         unsigned char *row = begin + (size_t)r * SS_ROW;
         size_t len; const char *name = SsName(row, &len);
-        int obj = *(const int *)(row + 0x48), done = 0;
-        for (int i = 0; kind == 0 && obj && i < g_sdBoxes; i++) {
-            if (!info[i] || info[i] != obj) continue;
-            char tag[8]; _snprintf_s(tag, sizeof tag, _TRUNCATE, "tfe:b%d", i + 1);
-            StSet(row + 0x28, tag, strlen(tag));
-            for (size_t c = 0; c + 1 < len; c++)
-                if (name[c] == ':' && name[c + 1] == ' ') { StSet(row + 8, name + c + 2, len - c - 2); break; }
-            done = 1;
+        int obj = *(const int *)(row + 0x48), item = SsItemOf(svc, obj);
+        int hit[SD_TAGS], hitArch[SD_TAGS];
+        for (int t = 0; t < g_sdTags; t++) {
+            const SdTag *g = &g_sdTag[t];
+            hit[t] = 0; hitArch[t] = 0;
+            if (!active[t]) continue;
+            for (int o = 0; obj && o < g->nobj && !hit[t]; o++) if (objId[t][o] && objId[t][o] == obj) hit[t] = 1;
+            for (int a = 0; item && a < g->narch; a++) {
+                int arch = archId[t][a];
+                if (!arch || !SsInherits(svc, item, arch)) continue;
+                if (!hitArch[t] || SsInherits(svc, arch, hitArch[t])) hitArch[t] = arch;
+                hit[t] = 1;
+            }
+            if (!hit[t] && g->contains[0] && SsFind(name, len, g->contains)) hit[t] = 1;
         }
-        if (!done && g_stRibbon && SsBaseLen(name, len) < len) StSet(row + 0x28, "tfe:bm", 6);
+        for (int t = 0; t < g_sdTags; t++) {   // a group: the most specific archetype match counts (else the first)
+            if (!hit[t] || !g_sdTag[t].group[0]) continue;
+            for (int u = t + 1; u < g_sdTags; u++) {
+                if (!hit[u] || _stricmp(g_sdTag[u].group, g_sdTag[t].group)) continue;
+                if (hitArch[u] && hitArch[t] && hitArch[u] != hitArch[t] && SsInherits(svc, hitArch[u], hitArch[t])) { hit[t] = 0; break; }
+                hit[u] = 0;
+            }
+        }
+        char tags[256]; size_t tl = 0, cap = *(size_t *)(row + 0x28 + 0x18); int cut = 0;
+        for (int t = 0; t < g_sdTags; t++) {
+            if (!hit[t]) continue;
+            size_t l = strlen(g_sdTag[t].tag), need = tl + (tl ? 1 : 0) + l;
+            if (need > cap || need + 1 > sizeof tags) { cut = 1; continue; }
+            if (tl) tags[tl++] = ' ';
+            memcpy(tags + tl, g_sdTag[t].tag, l); tl += l;
+        }
+        tags[tl] = 0;
+        StSet(row + 0x28, tags, tl);
+        if (cut && InterlockedIncrement(&dropped) <= 5)
+            Log("shop tags: \"%.*s\" has room for %d characters of tags - some left out (kept: \"%s\")", (int)(len > 60 ? 60 : len), name, (int)cap, tags);
+        for (int t = 0; t < g_sdTags; t++)
+            if (hit[t] && g_sdTag[t].after[0]) {
+                const char *at = SsFind(name, len, g_sdTag[t].after);
+                if (at) { size_t off = (size_t)(at - name) + strlen(g_sdTag[t].after); StSet(row + 8, name + off, len - off); break; }
+            }
     }
-    // the info rows to the end of the starting gear, in box order: the page hides them there and shows them as boxes in
-    // list order, whatever order (or none) the sort gave them
-    if (kind != 0) return;
-    int at[SS_MAX], m = 0, ninfo = 0;
-    if (n > SS_MAX) return;
-    for (int r = 0; r < n; r++) {
-        int obj = *(const int *)(begin + (size_t)r * SS_ROW + 0x48), is = 0;
-        for (int i = 0; obj && i < g_sdBoxes; i++) if (info[i] && info[i] == obj) is = 1;
-        if (!is) at[m++] = r; else ninfo++;
-    }
-    if (!ninfo) return;
-    for (int i = 0; i < g_sdBoxes; i++)
-        for (int r = 0; r < n && m < SS_MAX; r++) if (info[i] && *(const int *)(begin + (size_t)r * SS_ROW + 0x48) == info[i]) at[m++] = r;
-    if (m != n) return;
-    unsigned char *tmp = (unsigned char *)malloc((size_t)n * SS_ROW);
-    if (!tmp) return;
-    for (int r = 0; r < n; r++) memcpy(tmp + (size_t)r * SS_ROW, begin + (size_t)at[r] * SS_ROW, SS_ROW);
-    memcpy(begin, tmp, (size_t)n * SS_ROW);   // whole rows moved, as the sort does
-    free(tmp);
+}
+// the sort block's values into the sort's state; 1 = sort now (a mod's "sort" block is there and its "on" is on)
+static int g_ssOrderGen = -2;
+static void SsSetOrder(const char *list);
+static void SdItemOrder(const char *first);
+static int SdSortPolicy(void)
+{
+    SdLoad();
+    if (!g_sdSort.have || !SdOn(g_sdSort.on, g_sdSort.mod, 1)) return 0;
+    char by[32], order[sizeof g_ssOrderSetting], first[600];
+    SdValue(g_sdSort.by, g_sdSort.mod, by, sizeof by, "price");
+    g_ssByPrice = _stricmp(by, "campaign") != 0;
+    SdValue(g_sdSort.order, g_sdSort.mod, order, sizeof order, "");
+    if (strcmp(order, g_ssOrderSetting) || g_ssOrderGen != g_sdGenLoaded) { SsSetOrder(order); g_ssOrderGen = g_sdGenLoaded; }
+    SdValue(g_sdSort.first, g_sdSort.mod, first, sizeof first, "");
+    SdItemOrder(first);
+    return 1;
 }
 static void __cdecl ShopListWrap(void *a, int kind, int container)
 {
     g_ssOrig(a, kind, container);
-    if (g_ssOn) __try { ShopSort(kind); } __except (EXCEPTION_EXECUTE_HANDLER) { Log("ERROR shop sort: faulted - list %d left as built", kind); }
+    __try { if (SdSortPolicy()) ShopSort(kind); } __except (EXCEPTION_EXECUTE_HANDLER) { Log("ERROR shop sort: faulted - list %d left as built", kind); }
     if (g_emShopPage) __try { ShopTag(kind); } __except (EXCEPTION_EXECUTE_HANDLER) { Log("ERROR shop page: tagging faulted - list %d", kind); }
     PluginFire(TFE_EV_SHOP_LIST, &kind);   // v54
 }
 static int SdFamilyFind(const char *name) { for (int f = 0; f < g_sdFams; f++) if (!_stricmp(g_sdFam[f].name, name)) return f; return -1; }
-// the order (setting shopOrder): named families first, in that order; the rest after, in their own order
+// the families' order (the sort block's "order"): named families first, in that order; the rest after, in their own order
 static void SsSetOrder(const char *list)
 {
-    char order[256];
-    strcpy_s(order, sizeof order, list ? list : "");
+    char order[sizeof g_ssOrderSetting];
+    strncpy_s(order, sizeof order, list ? list : "", _TRUNCATE);
     strcpy_s(g_ssOrderSetting, sizeof g_ssOrderSetting, order);
     int next = 0, placed[SD_FAMS] = { 0 }, rank[SD_FAMS];
     for (char *ctx = NULL, *tok = strtok_s(order, ", ", &ctx); tok; tok = strtok_s(NULL, ", ", &ctx)) {
@@ -1080,13 +1167,6 @@ static void SsSetOrder(const char *list)
     }
     for (int f = 0; f < g_sdFams; f++) if (!placed[f]) rank[f] = next++;
     memcpy(g_ssRank, rank, sizeof rank);
-}
-static void SsOrderText(char *out, size_t n)   // the order in use, "arrows,throwables,..."
-{
-    out[0] = 0;
-    for (int r = 0; r < g_sdFams; r++)
-        for (int f = 0; f < g_sdFams; f++)
-            if (g_ssRank[f] == r) { if (out[0]) strncat_s(out, n, ",", _TRUNCATE); strncat_s(out, n, g_sdFam[f].name, _TRUNCATE); }
 }
 // the game's families and items (then the mods' are added by SdLoad)
 static void SdGame(void)
@@ -1101,14 +1181,13 @@ static void SdGame(void)
     g_sdOther = SdFamilyFind("other");
     g_sdItems = 0;
     for (int i = 0; i < (int)(sizeof SD_GAME_ITEMS / sizeof SD_GAME_ITEMS[0]); i++) strcpy_s(g_sdItem[g_sdItems++], SD_NAME, SD_GAME_ITEMS[i]);
-    g_sdStands = g_sdBoxes = g_sdMarkers = 0;
+    g_sdStands = g_sdMarkers = g_sdTags = 0;
+    memset(&g_sdSort, 0, sizeof g_sdSort);
 }
-// the order in use: shopItems first, then the item order without those
-static void SdItemOrder(void)
+// the order in use: the sort block's "first" names first, then the item order without those
+static void SdItemOrder(const char *first)
 {
-    static char buf[sizeof g_ssItemBuf];
-    EngineSetting("shopItems", buf, sizeof buf, "");
-    strcpy_s(g_ssItemBuf, sizeof g_ssItemBuf, buf);
+    strncpy_s(g_ssItemBuf, sizeof g_ssItemBuf, first ? first : "", _TRUNCATE);
     g_ssItems = 0;
     for (char *ctx = NULL, *tok = strtok_s(g_ssItemBuf, ", ", &ctx); tok && g_ssItems < SS_ITEMS_MAX; tok = strtok_s(NULL, ", ", &ctx))
         g_ssItem[g_ssItems++] = tok;
@@ -1122,15 +1201,9 @@ static void SdItemOrder(void)
 static const unsigned char SS_LIST_BYTES[5] = { 0x48, 0x89, 0x5C, 0x24, 0x18 };   // mov [rsp+18h], rbx
 static void InstallShopSort(unsigned char *img)   // DllMain: no game threads yet
 {
-    g_ssOn = EngineSettingInt("shopSort", 1);
-    if (!g_ssOn) Log("shop sort: off (tfengine.txt shopSort=0)");
-    { char by[16]; EngineSetting("shopSortBy", by, sizeof by, "price"); g_ssByPrice = _stricmp(by, "campaign") != 0; }   // v58
-    g_stBoxes = EngineSettingInt("shopBoxes", 1);    // v52
-    g_stRibbon = EngineSettingInt("shopRibbon", 1);
     SdGame();   // v57: the game's own until the mods' are read (SdLoad)
-    EngineSetting("shopOrder", g_ssOrderSetting, sizeof g_ssOrderSetting, "arrows,throwables,potions,tools,maps,other");
-    SsSetOrder(g_ssOrderSetting);
-    SdItemOrder();
+    SsSetOrder("arrows,throwables,potions,tools,maps,other");
+    SdItemOrder("");
     if (!RVA_FN_LOADOUT_LIST || !RVA_FN_LOADOUT_ADD || !RVA_LOADOUT_LISTS || !RVA_OBJSRV_PTR || !RVA_SQ_INHERITS_CALL) {
         Log("shop sort: the shop's list code isn't where expected - left in the game's order");
         return;
@@ -1154,10 +1227,9 @@ static void InstallShopSort(unsigned char *img)   // DllMain: no game threads ye
     }
     if (HookWrap(img + RVA_FN_LOADOUT_LIST, SS_LIST_BYTES, sizeof SS_LIST_BYTES, (void *)ShopListWrap, (void *volatile *)&g_ssOrig, "shop sort (list builder)"))
     {
-        Log(g_ssOn ? "shop sort: the shop's lists are sorted by type (the mods' tfengine/shop.json are read once the menus are up)" : "shop sort: the list builder is wrapped for the shop page's tags only");
+        Log("shop lists: the list builder is wrapped (sorted when a mod's tfengine/shop.json asks for it, rows tagged by the mods' rules)");
         InterlockedOr(&g_tfeFeat, FEAT_LISTS);
     }
-    else g_ssOn = 0;
 }
 
 // --- Menu files from every mod, and page extensions (v50; v55: every enabled mod) ---------------------------------------------
@@ -1483,8 +1555,9 @@ static const char *EmFindCi(const char *s, const char *end, const char *what)
 }
 static int EmIsWs(char c) { return c == ' ' || c == '\t' || c == '\r' || c == '\n'; }
 // the page text with the extensions' scripts and calls; 0 when it hasn't the expected </head> and <body ...> (then the page
-// is served as it is). keys[]: the script lines' mods, lowest priority first.
-static int EmInject(EmBuf *b, const char *src, size_t n, const char *key, const int *mods, int k)
+// is served as it is). mods[]: the script lines' mods, lowest priority first; css[]: v67, the mods with a stylesheet
+// (menu/ext/<page>.rcss), linked after the page's own in the same order, so the first listed mod's rules come last and win.
+static int EmInject(EmBuf *b, const char *src, size_t n, const char *key, const int *mods, int k, const int *css, int kc)
 {
     static const char *const EV[2] = { "onload", "onshow" }, *const EVN[2] = { "load", "show" };
     const char *end = src + n, *head = EmFindCi(src, end, "</head>");
@@ -1528,6 +1601,10 @@ static int EmInject(EmBuf *b, const char *src, size_t n, const char *key, const 
         _snprintf_s(line, sizeof line, _TRUNCATE, "<script src=\"tfe_ext/%s/%s.lua\"></script>\n", g_emMod[mods[i]], key);
         EmPuts(b, line);
     }
+    for (int i = 0; i < kc; i++) {
+        _snprintf_s(line, sizeof line, _TRUNCATE, "<link type=\"text/rcss\" href=\"tfe_ext/%s/%s.rcss\" />\n", g_emMod[css[i]], key);
+        EmPuts(b, line);
+    }
     EmPut(b, head, (size_t)(body - head));
     int order[2], no = 0;   // the handlers found, in text order
     if (at[0]) order[no++] = 0;
@@ -1551,13 +1628,13 @@ static int EmInject(EmBuf *b, const char *src, size_t n, const char *key, const 
     EmPut(b, tagStop, (size_t)(end - tagStop));
     return !b->bad;
 }
-static uintptr_t EmExtended(void *self, uintptr_t h, const char *key, const int *mods, int k)   // h's page with the extensions
+static uintptr_t EmExtended(void *self, uintptr_t h, const char *key, const int *mods, int k, const int *css, int kc)   // h's page with the extensions
 {
     size_t n = 0;
     char *t = EmSlurp(self, h, &n);
     if (!t) { Log("ERROR menu files: %s.rml couldn't be read for its extensions", key); return 0; }
     EmBuf b = { 0 };
-    if (!EmInject(&b, t, n, key, mods, k)) {
+    if (!EmInject(&b, t, n, key, mods, k, css, kc)) {
         free(b.p);
         Log("ERROR menu files: %s.rml hasn't the expected </head> and <body> - served without its extensions", key);
         return EmServe(t, n);
@@ -1572,6 +1649,30 @@ static uintptr_t EmExtFile(void *self, const char *rest)
 {
     const char *sl = strchr(rest, '/');
     size_t rn = strlen(rest);
+    if (sl && rn > 6 && _stricmp(rest + rn - 5, ".rcss") == 0) {   // v67: a mod's menu/ext/<page>.rcss, as it is
+        char ck[96], crel[128];
+        size_t cl = rn - (size_t)(sl + 1 - rest) - 5;
+        if (cl == 0 || cl >= sizeof ck) return 0;
+        memcpy(ck, sl + 1, cl); ck[cl] = 0;
+        int cm = EmModFind(rest, (size_t)(sl - rest));
+        if (cm < 0 || !EmNameOk(ck)) return 0;
+        _snprintf_s(crel, sizeof crel, _TRUNCATE, "menu/ext/%s.rcss", ck);
+        uintptr_t ch = EmModOpen(self, cm, crel);
+        size_t cn = 0; char *ct = ch ? EmSlurp(self, ch, &cn) : NULL;
+        if (!ct) return 0;
+        // "/mods/@self/" becomes the mod's own folder: a picture's path in a stylesheet is read as it is by the texture
+        // loader, and a mod is mounted under its kpf's name, or a Steam Workshop item's number
+        static const char SELF[] = "/mods/@self/";
+        EmBuf cb = { 0 };
+        const char *at = ct, *end = ct + cn;
+        for (const char *f; (f = EmFindCi(at, end, SELF)) != NULL; at = f + sizeof SELF - 1) {
+            EmPut(&cb, at, (size_t)(f - at));
+            EmPuts(&cb, "/mods/"); EmPuts(&cb, g_emMod[cm]); EmPuts(&cb, "/");
+        }
+        EmPut(&cb, at, (size_t)(end - at));
+        free(ct);
+        return EmServeBuf(&cb);
+    }
     if (!sl || rn < 5 || _stricmp(rest + rn - 4, ".lua") != 0) return 0;
     char key[96];
     size_t kl = rn - (size_t)(sl + 1 - rest) - 4;
@@ -1695,9 +1796,26 @@ static JVal *JGet(JVal *o, const char *key) { for (JVal *k = o && o->type == 'o'
 static const char *JStrOf(JVal *o, const char *key) { JVal *v = JGet(o, key); return v && v->type == 's' ? v->s : NULL; }
 static int SdNameOk(const char *s, size_t max) { size_t n = s ? strlen(s) : 0; if (!n || n >= max) return 0; for (; *s; s++) if (!isalnum((unsigned char)*s) && *s != '_' && *s != '-') return 0; return 1; }
 static int SdItemFind(const char *a) { for (int i = 0; i < g_sdItems; i++) if (!_stricmp(g_sdItem[i], a)) return i; return -1; }
+static int SdTagOk(const char *s)   // words of letters, digits, _ and -, one space between, at most 47 characters
+{
+    size_t n = s ? strlen(s) : 0;
+    if (!n || n >= sizeof g_sdTag[0].tag || s[0] == ' ' || s[n - 1] == ' ') return 0;
+    for (size_t i = 0; i < n; i++) {
+        if (s[i] == ' ') { if (s[i + 1] == ' ') return 0; continue; }
+        if (!isalnum((unsigned char)s[i]) && s[i] != '_' && s[i] != '-') return 0;
+    }
+    return 1;
+}
+static void SdCopy(char *d, size_t dn, const char *v) { if (v) strncpy_s(d, dn, v, _TRUNCATE); }
+static void SdSpec(char *d, size_t dn, JVal *v)   // a sort value: text, or true / false
+{
+    if (!v) return;
+    if (v->type == 's') strncpy_s(d, dn, v->s, _TRUNCATE);
+    else if (v->type == 'b') strcpy_s(d, dn, v->n ? "1" : "0");
+}
 static void SdApply(const char *mod, JVal *root)
 {
-    int nf = 0, ni = 0, ns = 0, nm = 0, nb = 0;
+    int nf = 0, ni = 0, ns = 0, nm = 0, nt = 0, nsort = 0;
     for (JVal *f = JGet(root, "families") ? JGet(root, "families")->kid : NULL; f; f = f->next) {
         const char *name = JStrOf(f, "name"), *label = JStrOf(f, "label");
         JVal *archs = JGet(f, "archetypes");
@@ -1735,12 +1853,41 @@ static void SdApply(const char *mod, JVal *root)
     }
     for (JVal *m = JGet(root, "markers") ? JGet(root, "markers")->kid : NULL; m; m = m->next)
         if (m->type == 's' && m->s[0] && strlen(m->s) < SD_NAME && g_sdMarkers < SD_MARKERS) { strcpy_s(g_sdMarker[g_sdMarkers++], SD_NAME, m->s); nm++; }
-    for (JVal *b = JGet(root, "boxes") ? JGet(root, "boxes")->kid : NULL; b; b = b->next) {
-        const char *arch = JStrOf(b, "archetype"), *cap = JStrOf(b, "caption");
-        if (!SdNameOk(arch, SD_NAME) || !cap || !cap[0] || g_sdBoxes >= SD_BOXES) { Log("shop: %s: a box left out (archetype and caption, at most %d boxes)", mod, SD_BOXES); continue; }
-        strcpy_s(g_sdBox[g_sdBoxes].arch, SD_NAME, arch); strncpy_s(g_sdBox[g_sdBoxes].caption, sizeof g_sdBox[0].caption, cap, _TRUNCATE); g_sdBoxes++; nb++;
+    // tags: this mod's rules before those of the mods below it in the list (read before it), in their own order
+    int at = 0;
+    for (JVal *t = JGet(root, "tags") ? JGet(root, "tags")->kid : NULL; t; t = t->next) {
+        const char *tag = JStrOf(t, "tag"), *contains = JStrOf(t, "nameContains"), *after = JStrOf(t, "nameAfter"), *group = JStrOf(t, "group"), *when = JStrOf(t, "when");
+        JVal *archs = JGet(t, "archetypes"), *objs = JGet(t, "objects");
+        if (!SdTagOk(tag)) { Log("shop: %s: a tag rule without a usable \"tag\" (words of letters, digits, _ and -, at most 47 characters) - left out", mod); continue; }
+        if (g_sdTags >= SD_TAGS) { Log("shop: %s: more than %d tag rules in all - the rest left out", mod, SD_TAGS); break; }
+        SdTag r; memset(&r, 0, sizeof r);
+        strcpy_s(r.tag, sizeof r.tag, tag); SdCopy(r.mod, sizeof r.mod, mod);
+        for (JVal *a = archs && archs->type == 'a' ? archs->kid : NULL; a; a = a->next)
+            if (a->type == 's' && SdNameOk(a->s, SD_NAME) && r.narch < SD_TAG_ARCHS) strcpy_s(r.arch[r.narch++], SD_NAME, a->s);
+            else Log("shop: %s: tag %s: an archetype left out (a name, at most %d per rule)", mod, tag, SD_TAG_ARCHS);
+        for (JVal *o = objs && objs->type == 'a' ? objs->kid : NULL; o; o = o->next)
+            if (o->type == 's' && SdNameOk(o->s, SD_NAME) && r.nobj < 4) strcpy_s(r.obj[r.nobj++], SD_NAME, o->s);
+            else Log("shop: %s: tag %s: an object left out (a name, at most 4 per rule)", mod, tag);
+        if (contains) { if (strlen(contains) < sizeof r.contains) strcpy_s(r.contains, sizeof r.contains, contains); else Log("shop: %s: tag %s: nameContains longer than %d characters - ignored", mod, tag, (int)sizeof r.contains - 1); }
+        if (after) { if (strlen(after) < sizeof r.after) strcpy_s(r.after, sizeof r.after, after); else Log("shop: %s: tag %s: nameAfter longer than %d characters - ignored", mod, tag, (int)sizeof r.after - 1); }
+        if (group && SdNameOk(group, sizeof r.group)) strcpy_s(r.group, sizeof r.group, group);
+        if (when) { if (when[0] == '@' && strlen(when) < sizeof r.when) strcpy_s(r.when, sizeof r.when, when); else Log("shop: %s: tag %s: \"when\" has to name a setting, \"@<mod>.<key>\" - ignored", mod, tag); }
+        if (!r.narch && !r.nobj && !r.contains[0]) { Log("shop: %s: tag %s matches nothing (no archetypes, objects or nameContains) - left out", mod, tag); continue; }
+        memmove(&g_sdTag[at + 1], &g_sdTag[at], (size_t)(g_sdTags - at) * sizeof r);
+        g_sdTag[at++] = r; g_sdTags++; nt++;
     }
-    Log("shop: %s's tfengine/shop.json: %d families, %d items, %d stand-ins, %d markers, %d boxes", mod, nf, ni, ns, nm, nb);
+    // sort: the policy; a mod higher in the list (read after) replaces it
+    JVal *so = JGet(root, "sort");
+    if (so && (so->type == 'o' || (so->type == 'b' && so->n))) {
+        memset(&g_sdSort, 0, sizeof g_sdSort);
+        g_sdSort.have = 1; SdCopy(g_sdSort.mod, sizeof g_sdSort.mod, mod);
+        if (so->type == 'o') {
+            SdSpec(g_sdSort.on, sizeof g_sdSort.on, JGet(so, "on")); SdSpec(g_sdSort.by, sizeof g_sdSort.by, JGet(so, "by"));
+            SdSpec(g_sdSort.order, sizeof g_sdSort.order, JGet(so, "order")); SdSpec(g_sdSort.first, sizeof g_sdSort.first, JGet(so, "first"));
+        }
+        nsort = 1;
+    }
+    Log("shop: %s's tfengine/shop.json: %d families, %d items, %d stand-ins, %d markers, %d tag rules%s", mod, nf, ni, ns, nm, nt, nsort ? ", the sort" : "");
 }
 static void *volatile g_emSelf;   // the RmlUi file interface (EmOpenWrap): the mods' shop.json are read through it
 // The game's families and items, then every enabled mod's tfengine/shop.json, from the bottom of the mod list up (the first
@@ -1769,35 +1916,8 @@ static void SdLoad(void)
         }
         free(t);
     }
-    SsSetOrder(g_ssOrderSetting);   // the setting's order, over the families there are now
-    SdItemOrder();
-    Log("shop: %d families, %d items in the order, %d stand-ins, %d markers, %d boxes (%d mods' shop.json)", g_sdFams, g_sdItems, g_sdStands, g_sdMarkers, g_sdBoxes, files);
+    Log("shop: %d families, %d items in the order, %d stand-ins, %d markers, %d tag rules, sort: %s (%d mods' shop.json)", g_sdFams, g_sdItems, g_sdStands, g_sdMarkers, g_sdTags, g_sdSort.have ? g_sdSort.mod : "none - the game's order", files);
 }
-// tfengine.kpf's shop page with the boxes' captions: "<!-- tfe:captions -->" becomes one <tfe_cap> per box
-static uintptr_t EmShopPage(void *self, uintptr_t h)
-{
-    size_t n = 0;
-    char *t = EmSlurp(self, h, &n);
-    if (!t) return 0;
-    static const char MARK[] = "<!-- tfe:captions -->";
-    const char *at = strstr(t, MARK);
-    if (!at) return EmServe(t, n);
-    EmBuf b = { 0 };
-    EmPut(&b, t, (size_t)(at - t));
-    for (int i = 0; i < g_sdBoxes; i++) {
-        char line[200];
-        _snprintf_s(line, sizeof line, _TRUNCATE, "<tfe_cap data-if=\"it.desc == 'tfe:b%d'\">", i + 1);
-        EmPuts(&b, line);
-        for (const char *c = g_sdBox[i].caption; *c; c++) {   // the caption as text
-            if (*c == '&') EmPuts(&b, "&amp;"); else if (*c == '<') EmPuts(&b, "&lt;"); else if (*c == '>') EmPuts(&b, "&gt;"); else EmPut(&b, c, 1);
-        }
-        EmPuts(&b, "</tfe_cap>\n");
-    }
-    EmPuts(&b, at + sizeof MARK - 1);
-    free(t);
-    return EmServeBuf(&b);
-}
-
 static void SettingsPageStart(void);   // v52, below
 static void *volatile g_luaL;          // v56: the Lua state tfe_call is registered in (the Lua bridge, below)
 static int LuaRegister(void);
@@ -1828,32 +1948,35 @@ static uintptr_t EmOpenWrap(void *self, const void *str)   // game thread (RmlUi
     }
     if (_stricmp(rel, "menu/lua/modscript.lua") == 0 && g_emCloseNext) return EmModscript(self, str);
     char key[96];
-    int ext[EM_MODS], k = 0;
+    int ext[EM_MODS], k = 0, css[EM_MODS], kc = 0;
     if (g_emCloseNext && EmPageKey(rel, key, sizeof key)) {
-        char er[128];
+        char er[128], cr[128];
         _snprintf_s(er, sizeof er, _TRUNCATE, "menu/ext/%s.lua", key);
+        _snprintf_s(cr, sizeof cr, _TRUNCATE, "menu/ext/%s.rcss", key);
         for (int m = g_emMods - 1; m >= 0; m--) {   // from the bottom of the list up: the first listed runs last
             uintptr_t eh = EmModOpen(self, m, er);
             if (eh) { EmCloseWrap(self, (void *)eh); ext[k++] = m; }
+            eh = EmModOpen(self, m, cr);   // v67: and its stylesheet comes last
+            if (eh) { EmCloseWrap(self, (void *)eh); css[kc++] = m; }
         }
     }
     uintptr_t h = 0; int from = -1;
     for (int m = 0; m < g_emMods && !h; m++) if ((h = EmModOpen(self, m, rel)) != 0) from = m;
     if (_stricmp(rel, "menu/pre_shop.rml") == 0) {   // v51: the shop's rows tagged for tfengine.kpf's shop page, or not
         if (from >= 0 && _stricmp(g_emMod[from], "tfengine") == 0) {
-            if (g_emCloseNext) { SdLoad(); uintptr_t c = EmShopPage(self, h); h = c ? c : EmModOpen(self, from, rel); }   // v57: the boxes' captions
-            // (review) the lists may be built before the page is read (co-op builds them first): tag them now too
+            // (review) the lists may be built before the page is read (co-op builds them first): sort and tag them now too
             if (!InterlockedExchange(&g_emShopPage, 1))
-                for (int s = 0; s < 3; s++) __try { ShopTag(s); } __except (EXCEPTION_EXECUTE_HANDLER) { }
+                for (int s = 0; s < 3; s++) __try { if (SdSortPolicy()) ShopSort(s); ShopTag(s); } __except (EXCEPTION_EXECUTE_HANDLER) { }
         } else InterlockedExchange(&g_emShopPage, 0);   // another page: untagged rows
     }
     if (h && g_emLogged < 60) { g_emLogged++; Log("menu files: %s served from %s", rel, g_emMod[from]); }
     if (!h) h = g_emNext(self, str);
-    if (h && k) {
-        char who[512] = "";
+    if (h && (k || kc)) {
+        char who[512] = "", whoc[512] = "";
         for (int i = 0; i < k; i++) { if (i) strncat_s(who, sizeof who, ", ", _TRUNCATE); strncat_s(who, sizeof who, g_emMod[ext[i]], _TRUNCATE); }
-        if (g_emLogged < 60) { g_emLogged++; Log("menu files: %s with the extensions of %s (run in that order)", rel, who); }
-        h = EmExtended(self, h, key, ext, k);
+        for (int i = 0; i < kc; i++) { if (i) strncat_s(whoc, sizeof whoc, ", ", _TRUNCATE); strncat_s(whoc, sizeof whoc, g_emMod[css[i]], _TRUNCATE); }
+        if (g_emLogged < 60) { g_emLogged++; Log("menu files: %s with the extensions of %s (run in that order)%s%s", rel, k ? who : "none", kc ? ", stylesheets of " : "", whoc); }
+        h = EmExtended(self, h, key, ext, k, css, kc);
         if (!h) h = from >= 0 ? EmModOpen(self, from, rel) : g_emNext(self, str);   // (review) couldn't be read: the page as it is
     }
     return h;
@@ -1878,9 +2001,6 @@ static void InstallMenuFiles(unsigned char *img)   // DllMain: no game threads y
 // has no file functions but dofile) and took changes as the Kex command tfe_set; v56: the page asks the engine directly,
 // tfe_call("engine.state") (Lua source of the state table) and tfe_call("engine.set", key, value), which writes tfengine.txt
 // (EngineSettingPut) and applies it at once.
-static const struct { const char *key; int *flag; } TS_FLAGS[] = {
-    { "shopSort", &g_ssOn }, { "shopBoxes", &g_stBoxes }, { "shopRibbon", &g_stRibbon },
-};
 static int g_tsUnsaved;   // the last change couldn't be written to tfengine.txt (it counts for this session only)
 static void TsLuaStr(char *out, size_t n, const char *s)   // a Lua string literal
 {
@@ -1896,9 +2016,7 @@ static void TsLuaStr(char *out, size_t n, const char *s)   // a Lua string liter
 // the state table's Lua source: "return { version = ..., feat = { ... }, plugins = { ... } }". 1 = written.
 static int SettingsStateText(char *body, size_t bn)
 {
-    char order[128], ord[160], items[1100], itemsQ[1200], file[MAX_PATH], fileQ[2 * MAX_PATH], chainQ[2 * MAX_PATH];
-    SsOrderText(order, sizeof order); TsLuaStr(ord, sizeof ord, order);
-    EngineSetting("shopItems", items, sizeof items, ""); TsLuaStr(itemsQ, sizeof itemsQ, items);
+    char file[MAX_PATH], fileQ[2 * MAX_PATH], chainQ[2 * MAX_PATH];
     if (SaveDir()[0]) _snprintf_s(file, sizeof file, _TRUNCATE, "%s\\tfengine.txt", SaveDir());
     else strcpy_s(file, sizeof file, "(the Saved Games folder wasn't found)");
     TsLuaStr(fileQ, sizeof fileQ, file);
@@ -1913,23 +2031,12 @@ static int SettingsStateText(char *body, size_t bn)
         if (k < 0) { plug[po] = 0; break; }   // (review) _TRUNCATE leaves a cut entry: drop it
         po += (size_t)k;
     }
-    char rows[16]; EngineSetting("shopRows", rows, sizeof rows, "compact");   // v58
-    char fams[SD_FAMS * 100]; size_t fo = 0;   // v57: { name, label } per family (the mods add theirs)
-    fams[0] = 0;
-    for (int i = 0; i < g_sdFams; i++) {
-        char nq[40], lq[80];
-        TsLuaStr(nq, sizeof nq, g_sdFam[i].name); TsLuaStr(lq, sizeof lq, g_sdFam[i].label);
-        int k = _snprintf_s(fams + fo, sizeof fams - fo, _TRUNCATE, "%s{ name = %s, label = %s }", i ? ", " : "", nq, lq);
-        if (k < 0) { fams[fo] = 0; break; }
-        fo += (size_t)k;
-    }
     int n = _snprintf_s(body, bn, _TRUNCATE,
         "return { version = \"%s\", file = %s, chain = %s,\n"
-        "  shopSort = %d, shopSortBy = \"%s\", shopRows = \"%s\", shopOrder = %s, shopBoxes = %d, shopRibbon = %d, shopItems = %s,\n"
-        "  unsaved = %s, plugins = { %s }, families = { %s },\n"
+        "  unsaved = %s, plugins = { %s },\n"
         "  feat = { pictures = %s, overlay = %s, icons = %s, lists = %s, menu = %s, lua = %s, ext = %s, items = %s, frame = %s, bitmaps = %s, keep = %s, dds = %s, menukeep = %s } }\n",
-        TFE_VERSION, fileQ, chainQ, EngineSettingInt("shopSort", 1) ? 1 : 0, g_ssByPrice ? "price" : "campaign", rows, ord, g_stBoxes ? 1 : 0, g_stRibbon ? 1 : 0, itemsQ,
-        g_tsUnsaved ? "true" : "false", plug, fams,
+        TFE_VERSION, fileQ, chainQ,
+        g_tsUnsaved ? "true" : "false", plug,
         (f & FEAT_PICTURES) ? "true" : "false", (f & FEAT_OVERLAY) ? "true" : "false", (f & FEAT_ICONS) ? "true" : "false",
         (f & FEAT_LISTS) ? "true" : "false", (f & FEAT_MENU) ? "true" : "false", (f & FEAT_LUA) ? "true" : "false",
         (f & FEAT_EXT) ? "true" : "false", (f & FEAT_OVL_ITEMS) ? "true" : "false", (f & FEAT_OVL_FRAME) ? "true" : "false", (f & FEAT_OVL_BITMAPS) ? "true" : "false", (f & FEAT_OVL_KEEP) ? "true" : "false", (f & FEAT_DDS32) ? "true" : "false", (f & FEAT_OVL_MENU) ? "true" : "false");
@@ -1942,7 +2049,11 @@ static int SettingsStateText(char *body, size_t bn)
 //     "settings": [ { "heading": "Flares" },
 //                   { "key": "light", "label": "Flare light", "type": "onoff", "default": true, "help": "..." },
 //                   { "key": "look", "label": "Look", "type": "choice", "choices": [ "plain", { "value": "red", "label": "Red" } ] },
-//                   { "key": "count", "label": "Flares", "type": "number", "min": 0, "max": 10, "step": 1, "default": 3 } ] }
+//                   { "key": "count", "label": "Flares", "type": "number", "min": 0, "max": 10, "step": 1, "default": 3 },
+//                   { "key": "order", "label": "Order", "type": "order", "items": [ "a", { "value": "b", "label": "B" } ] } ] }
+// v67: "order" (a list put in order: one row per item, its value the items' values joined by commas; "itemsFrom":
+// "shop.families" takes the shop's families, the game's and the mods'), and "enabledBy": the key of an onoff setting of the
+// same owner that has to be on for the row to be changed (the page greys it out).
 // Each setting is a row under the title. Its value is <owner>.<key> in tfengine.txt (owner: the mod's kpf name or Workshop
 // id, or the plugin's name; a mod and a plugin of one name are one owner under one heading, so tfcoop.kpf's pages and
 // tfcoop.dll share theirs). engine.set takes any <owner>.<key> of a mod that is on or of a plugin: a declared one checked
@@ -1952,7 +2063,7 @@ static int SettingsStateText(char *body, size_t bn)
 #define MS_ROWS 512
 #define MS_POOL (256 * 1024)
 #define MS_CHOICES 32
-typedef struct { int owner; char key[49]; char type; int label, help, choices, nchoices, def; double min, max, step; } MsRow;   // type: h heading, o onoff, c choice, n number; text: offsets into g_msPool (0 = "")
+typedef struct { int owner; char key[49]; char type; int label, help, choices, nchoices, def; double min, max, step; char enabledBy[49]; } MsRow;   // type: h heading, o onoff, c choice, n number, r order (v67: its items in choices); text: offsets into g_msPool (0 = "")
 typedef struct { char name[72]; int title, mod; TfePlugin *plug; } MsOwner;   // mod: its place in the mod list, -1 none
 static MsRow g_msRow[MS_ROWS]; static int g_msRows;
 static MsOwner g_msOwner[MS_OWNERS]; static int g_msOwners;
@@ -1987,7 +2098,7 @@ static int MsTextOk(const char *s, size_t max)   // a value for tfengine.txt: on
     return 1;
 }
 static void MsNum(double v, char *out, size_t n) { if (v == 0) v = 0; _snprintf_s(out, n, _TRUNCATE, "%.10g", v); }
-static const char *MsTypeName(char t) { return t == 'o' ? "onoff" : t == 'c' ? "choice" : t == 'n' ? "number" : "heading"; }
+static const char *MsTypeName(char t) { return t == 'o' ? "onoff" : t == 'c' ? "choice" : t == 'n' ? "number" : t == 'r' ? "order" : "heading"; }
 static int MsFindIn(int owner, const char *key)
 {
     for (int i = 0; i < g_msRows; i++) if (g_msRow[i].owner == owner && g_msRow[i].type != 'h' && !_stricmp(g_msRow[i].key, key)) return i;
@@ -2021,6 +2132,37 @@ static int MsNormalize(const MsRow *r, const char *in, char *out, size_t on, int
         }
         return 0;
     }
+    if (r->type == 'r') {   // v67: the known items named, in that order, then the rest in their own; strict: every name known
+        char buf[600], done[MS_CHOICES] = { 0 };
+        size_t o = 0;
+        strncpy_s(buf, sizeof buf, in, _TRUNCATE);
+        out[0] = 0;
+        for (char *ctx = NULL, *tok = strtok_s(buf, ", ", &ctx); tok; tok = strtok_s(NULL, ", ", &ctx)) {
+            const char *v = g_msPool + r->choices; int hit = -1;
+            for (int i = 0; i < r->nchoices; i++) {
+                const char *l = v + strlen(v) + 1;
+                if (!_stricmp(v, tok)) { hit = i; break; }
+                v = l + strlen(l) + 1;
+            }
+            if (hit < 0) { if (strict) return 0; continue; }
+            if (done[hit]) continue;
+            done[hit] = 1;
+            if (o + strlen(v) + 2 > on) return 0;
+            if (o) out[o++] = ',';
+            strcpy_s(out + o, on - o, v); o += strlen(v);
+        }
+        const char *v = g_msPool + r->choices;
+        for (int i = 0; i < r->nchoices; i++) {
+            const char *l = v + strlen(v) + 1;
+            if (!done[i]) {
+                if (o + strlen(v) + 2 > on) return 0;
+                if (o) out[o++] = ',';
+                strcpy_s(out + o, on - o, v); o += strlen(v);
+            }
+            v = l + strlen(l) + 1;
+        }
+        return 1;
+    }
     if (r->type == 'n') {
         char *end;
         double d = strtod(in, &end);
@@ -2043,7 +2185,7 @@ static void MsValue(int ri, char *out, size_t on)   // the setting's value now: 
     char full[128], raw[520];
     _snprintf_s(full, sizeof full, _TRUNCATE, "%s.%s", g_msOwner[r->owner].name, r->key);
     if (EngineSetting(full, raw, sizeof raw, NULL) && MsNormalize(r, raw, out, on, 0)) return;
-    strcpy_s(out, on, g_msPool + r->def);
+    strncpy_s(out, on, g_msPool + r->def, _TRUNCATE);
 }
 static int MsOwnerGet(const char *name)   // the owner of that name (made when new), -1 when there are too many
 {
@@ -2102,15 +2244,29 @@ static int MsParse(const char *owner, TfePlugin *p, int mod, const char *text, s
         if (!key || !MsKeyOk(key)) { MS_WARN("settings: %s: a setting without a usable \"key\" (letters, digits, _ - and ., at most 48) - left out", what); continue; }
         if (MsFindIn(oi, key) >= 0) { MS_WARN("settings: %s: %s is declared twice - the first counts", what, key); continue; }
         JVal *ch = JGet(s, "choices");
-        char t = type ? (!_stricmp(type, "onoff") ? 'o' : !_stricmp(type, "choice") ? 'c' : !_stricmp(type, "number") ? 'n' : 0)
+        char t = type ? (!_stricmp(type, "onoff") ? 'o' : !_stricmp(type, "choice") ? 'c' : !_stricmp(type, "number") ? 'n' : !_stricmp(type, "order") ? 'r' : 0)
                       : (ch ? 'c' : (JGet(s, "min") || JGet(s, "max")) ? 'n' : 'o');
-        if (!t) { MS_WARN("settings: %s: %s's type \"%s\" isn't onoff, choice or number - left out", what, key, type); continue; }
+        if (!t) { MS_WARN("settings: %s: %s's type \"%s\" isn't onoff, choice, number or order - left out", what, key, type); continue; }
+        const char *eb = JStrOf(s, "enabledBy");
+        if (eb) { if (MsKeyOk(eb)) strcpy_s(r->enabledBy, sizeof r->enabledBy, eb); else MS_WARN("settings: %s: %s's enabledBy isn't a key - ignored", what, key); }
         strcpy_s(r->key, sizeof r->key, key);
         r->type = t;
         r->label = MsStr(label && *label ? label : key, 60);   // (text for the page: a line break shows as a space)
         r->help = help && *help ? MsStr(help, 400) : 0;
         int bad = !r->label;
-        if (t == 'c') {
+        if (t == 'r') {   // v67: the items, from "items" (as choices) or "itemsFrom": "shop.families"
+            const char *from = JStrOf(s, "itemsFrom");
+            r->choices = (int)g_msPoolUsed;
+            if (from && !_stricmp(from, "shop.families")) {
+                SdLoad();
+                for (int f = 0; f < g_sdFams && !bad && r->nchoices < MS_CHOICES; f++) {
+                    if (!MsStr(g_sdFam[f].name, 64) || !MsStr(g_sdFam[f].label, 60)) bad = 1; else r->nchoices++;
+                }
+            } else if (from) { MS_WARN("settings: %s: %s: itemsFrom \"%s\" isn't shop.families - left out", what, key, from); g_msPoolUsed = poolWas; continue; }
+            else ch = JGet(s, "items");
+        }
+        size_t orderLen = 0;
+        if (t == 'c' || (t == 'r' && !r->nchoices && !bad)) {
             r->choices = (int)g_msPoolUsed;
             for (JVal *c = ch && ch->type == 'a' ? ch->kid : NULL; c && !bad; c = c->next) {
                 char num[40]; const char *v = NULL, *l = NULL;
@@ -2118,13 +2274,19 @@ static int MsParse(const char *owner, TfePlugin *p, int mod, const char *text, s
                 else if (c->type == 'n') { MsNum(c->n, num, sizeof num); v = l = num; }
                 else if (c->type == 'o') { v = JStrOf(c, "value"); l = JStrOf(c, "label"); if (!l || !*l) l = v; }
                 if (!v || !MsTextOk(v, 64)) { MS_WARN("settings: %s: %s: a choice without a usable value (one line, at most 64 characters, no space at either end) - left out", what, key); continue; }
-                char dup[80];
-                if (r->nchoices && MsNormalize(r, v, dup, sizeof dup, 1)) { MS_WARN("settings: %s: %s: the choice %s is there twice", what, key, v); continue; }
+                if (t == 'r' && strpbrk(v, ", ")) { MS_WARN("settings: %s: %s: the item %s has a comma or a space - left out", what, key, v); continue; }
+                int twice = 0;
+                if (t == 'r') {   // (review) by name: an order's normalized text is the whole list
+                    const char *e = g_msPool + r->choices;
+                    for (int i = 0; i < r->nchoices && !twice; i++) { const char *el = e + strlen(e) + 1; twice = !_stricmp(e, v); e = el + strlen(el) + 1; }
+                    if (!twice && orderLen + strlen(v) + 1 > 500) { MS_WARN("settings: %s: %s: the items' values together pass 500 characters - the rest left out", what, key); break; }
+                } else { char dup[80]; twice = r->nchoices && MsNormalize(r, v, dup, sizeof dup, 1); }
+                if (twice) { MS_WARN("settings: %s: %s: the choice %s is there twice", what, key, v); continue; }
                 if (r->nchoices >= MS_CHOICES) { MS_WARN("settings: %s: %s: more than %d choices - the rest left out", what, key, MS_CHOICES); break; }
                 if (!MsStr(v, 64) || !MsStr(l, 60)) bad = 1;
-                else r->nchoices++;
+                else { r->nchoices++; orderLen += strlen(v) + 1; }
             }
-            if (!bad && !r->nchoices) { MS_WARN("settings: %s: %s is a choice without \"choices\": [ ... ] - left out", what, key); g_msPoolUsed = poolWas; continue; }
+            if (!bad && !r->nchoices) { MS_WARN("settings: %s: %s is a %s without %s - left out", what, key, t == 'r' ? "order" : "choice", t == 'r' ? "\"items\": [ ... ] or \"itemsFrom\"" : "\"choices\": [ ... ]"); g_msPoolUsed = poolWas; continue; }
         } else if (t == 'n') {
             JVal *mn = JGet(s, "min"), *mx = JGet(s, "max"), *st = JGet(s, "step");
             r->min = mn && mn->type == 'n' && isfinite(mn->n) ? mn->n : 0;
@@ -2133,7 +2295,7 @@ static int MsParse(const char *owner, TfePlugin *p, int mod, const char *text, s
             if (r->max < r->min) { MS_WARN("settings: %s: %s's max is below its min - left out", what, key); g_msPoolUsed = poolWas; continue; }
         }
         JVal *dv = JGet(s, "default");
-        char def[80] = "", norm[80] = "";
+        char def[600] = "", norm[600] = "";
         if (dv && dv->type == 'b') strcpy_s(def, sizeof def, dv->n ? "1" : "0");
         else if (dv && dv->type == 's') strncpy_s(def, sizeof def, dv->s, _TRUNCATE);
         else if (dv && dv->type == 'n') MsNum(dv->n, def, sizeof def);
@@ -2141,9 +2303,10 @@ static int MsParse(const char *owner, TfePlugin *p, int mod, const char *text, s
             if (def[0]) MS_WARN("settings: %s: %s's default \"%s\" isn't one of its values - the first used", what, key, def);
             if (t == 'o') strcpy_s(norm, sizeof norm, "0");
             else if (t == 'c') strcpy_s(norm, sizeof norm, g_msPool + r->choices);
+            else if (t == 'r') MsNormalize(r, "", norm, sizeof norm, 0);   // the items in their own order
             else MsNum(r->min, norm, sizeof norm);
         }
-        r->def = bad ? 0 : MsStr(norm, 79);
+        r->def = bad ? 0 : MsStr(norm, sizeof norm - 1);
         if (bad || !r->def) { MS_WARN("ERROR settings: %s: no room for more settings' text - %s and the rest left out", what, key); g_msPoolUsed = poolWas; break; }
         g_msRows++; count++;
     }
@@ -2160,6 +2323,7 @@ static void MsLoad(void)
     int mods = self && g_emCloseNext;
     if (mods) EmModsRefresh();
     int gen = mods ? (int)g_emGen : -2;
+    if (mods) SdLoad();   // v67: the shop's families, for "itemsFrom": "shop.families" (same mod list generation)
     if (gen == g_msGen && !g_msDirty) return;
     g_msGen = gen;
     InterlockedExchange(&g_msDirty, 0);
@@ -2240,6 +2404,7 @@ static void MsSet(const char *full, const char *val, char *msg, size_t mn)
             MsNum(r->min, lo, sizeof lo); MsNum(r->max, hi, sizeof hi);
             if (r->type == 'o') _snprintf_s(msg, mn, _TRUNCATE, "%s: \"%s\" is not on or off", full, val);
             else if (r->type == 'c') _snprintf_s(msg, mn, _TRUNCATE, "%s: \"%s\" is not one of its choices", full, val);
+            else if (r->type == 'r') _snprintf_s(msg, mn, _TRUNCATE, "%s: \"%s\" names something that isn't one of its items", full, val);
             else _snprintf_s(msg, mn, _TRUNCATE, "%s: \"%s\" is not a number from %s to %s", full, val, lo, hi);
             return;
         }
@@ -2331,6 +2496,18 @@ static int MsStateText(char *out, size_t on)
             MsPut(&o, ", type = \""); MsPut(&o, MsTypeName(r->type));
             MsPut(&o, "\", value = "); MsPutQ(&o, v);
             if (r->help) { MsPut(&o, ", help = "); MsPutQ(&o, g_msPool + r->help); }
+            if (r->enabledBy[0]) { MsPut(&o, ", enabledBy = "); MsPutQ(&o, r->enabledBy); }
+            if (r->type == 'r') {   // v67: items, as choices
+                MsPut(&o, ", items = {");
+                const char *cv = g_msPool + r->choices;
+                for (int c = 0; c < r->nchoices; c++) {
+                    const char *cl = cv + strlen(cv) + 1;
+                    MsPut(&o, c ? ", { value = " : " { value = "); MsPutQ(&o, cv);
+                    MsPut(&o, ", label = "); MsPutQ(&o, cl); MsPut(&o, " }");
+                    cv = cl + strlen(cl) + 1;
+                }
+                MsPut(&o, " }");
+            }
             if (r->type == 'c') {
                 MsPut(&o, ", choices = {");
                 const char *cv = g_msPool + r->choices;
@@ -2367,54 +2544,7 @@ static void TsSet(const char *key, const char *v0, char *msg, size_t mn)
     strcpy_s(val, sizeof val, v0);
     for (char *e = val + strlen(val); e > val && (e[-1] == ' ' || e[-1] == '\r' || e[-1] == '\n'); ) *--e = 0;
     if (strchr(key, '.')) { MsSet(key, val, msg, mn); return; }   // v59: a mod's or a plugin's (the engine's own have no dot)
-    for (int i = 0; i < (int)(sizeof TS_FLAGS / sizeof TS_FLAGS[0]); i++) {
-        if (_stricmp(key, TS_FLAGS[i].key) != 0) continue;
-        int on = !_stricmp(val, "1") || !_stricmp(val, "on") || !_stricmp(val, "yes") || !_stricmp(val, "true");
-        if (!on && _stricmp(val, "0") && _stricmp(val, "off") && _stricmp(val, "no") && _stricmp(val, "false")) {
-            _snprintf_s(msg, mn, _TRUNCATE, "%s: \"%s\" is not on or off", key, val); return;
-        }
-        int ok = EngineSettingPut(TS_FLAGS[i].key, on ? "1" : "0");
-        g_tsUnsaved = !ok;
-        *TS_FLAGS[i].flag = on && (TS_FLAGS[i].flag != &g_ssOn || g_ssOrig);   // the sort needs the wrapper in
-        Log("settings page: %s %s%s", TS_FLAGS[i].key, on ? "on" : "off", ok ? "" : " (ERROR tfengine.txt not written)");
-        strcpy_s(msg, mn, "ok");
-        return;
-    }
-    if (!_stricmp(key, "shopRows")) {   // v58: the shop page's row height (tfengine.kpf: ext/pre_shop.lua, rcss/tfe_shop.rcss)
-        if (_stricmp(val, "normal") && _stricmp(val, "compact") && _stricmp(val, "dense")) { _snprintf_s(msg, mn, _TRUNCATE, "shopRows: \"%s\" is not normal, compact or dense", val); return; }
-        char low[16]; strcpy_s(low, sizeof low, val); _strlwr_s(low, sizeof low);
-        int ok = EngineSettingPut("shopRows", low);
-        g_tsUnsaved = !ok;
-        Log("settings page: shopRows %s%s", low, ok ? "" : " (ERROR tfengine.txt not written)");
-        strcpy_s(msg, mn, "ok");
-        return;
-    }
-    if (!_stricmp(key, "shopSortBy")) {   // v58
-        int price = !_stricmp(val, "price");
-        if (!price && _stricmp(val, "campaign")) { _snprintf_s(msg, mn, _TRUNCATE, "shopSortBy: \"%s\" is not price or campaign", val); return; }
-        int ok = EngineSettingPut("shopSortBy", price ? "price" : "campaign");
-        g_tsUnsaved = !ok;
-        g_ssByPrice = price;
-        Log("settings page: shopSortBy %s%s", price ? "price" : "campaign", ok ? "" : " (ERROR tfengine.txt not written)");
-        strcpy_s(msg, mn, "ok");
-        return;
-    }
-    if (!_stricmp(key, "shopOrder")) {
-        char chk[256]; strcpy_s(chk, sizeof chk, val);
-        for (char *ctx = NULL, *tok = strtok_s(chk, ", ", &ctx); tok; tok = strtok_s(NULL, ", ", &ctx)) {
-            int known = 0;
-            known = SdFamilyFind(tok) >= 0;
-            if (!known) { _snprintf_s(msg, mn, _TRUNCATE, "shopOrder: \"%s\" is not a type", tok); return; }
-        }
-        SsSetOrder(val);
-        char order[128]; SsOrderText(order, sizeof order);
-        int ok = EngineSettingPut("shopOrder", order);
-        g_tsUnsaved = !ok;
-        Log("settings page: shopOrder %s%s", order, ok ? "" : " (ERROR tfengine.txt not written)");
-        strcpy_s(msg, mn, "ok");
-        return;
-    }
-    _snprintf_s(msg, mn, _TRUNCATE, "\"%s\" is not a setting", key);
+    _snprintf_s(msg, mn, _TRUNCATE, "\"%s\" is not a setting (since 1.7.0 the engine has none of its own: a mod's are <mod>.<key>)", key);
 }
 
 // --- The Lua bridge (v56) --------------------------------------------------------------------------------------------------
@@ -2449,6 +2579,40 @@ static const unsigned char *LuaGlobals(void *L)   // &globals (a TValue), checke
     if (!arr || arr[0x10 + 8] != 0x45) return NULL;                   // array[1]: the globals table
     return arr + 0x10;
 }
+// v67: shop.rows <list>: the Lua source of one of the shop's lists ("starting", "cart", "wares"; or 0, 1, 2), each row
+// { objid, item (what it stands for: a stand-in's item, an archetype id, else objid), name, price, count, family, tags }.
+// nil when the lists aren't wrapped or the list doesn't exist.
+static int ShopRowsText(const char *which, char *out, size_t on)
+{
+    int kind = (!_stricmp(which, "starting") || !strcmp(which, "0")) ? 0 : (!_stricmp(which, "cart") || !strcmp(which, "1")) ? 1
+             : (!_stricmp(which, "wares") || !strcmp(which, "2")) ? 2 : -1;
+    if (kind < 0 || !g_ssOrig) return 0;
+    void **svc = *(void ***)(g_exe + RVA_OBJSRV_PTR);
+    unsigned char **v = (unsigned char **)(g_exe + RVA_LOADOUT_LISTS + kind * 0x18);
+    unsigned char *begin = v[0], *end = v[1];
+    MsOut o = { out, 0, on > 16 ? on - 16 : 0, 0 };
+    MsPut(&o, "return {");
+    if (svc && begin && end > begin && (size_t)(end - begin) % SS_ROW == 0) {
+        SdLoad(); SsStandIns(svc); SsFamilies(svc);
+        int n = (int)((end - begin) / SS_ROW);
+        for (int r = 0; r < n && !o.over; r++) {
+            const unsigned char *row = begin + (size_t)r * SS_ROW;
+            size_t len; const char *nm = SsName(row, &len);
+            int obj = *(const int *)(row + 0x48), item = SsItemOf(svc, obj);
+            char name[200], tags[256], num[160];
+            _snprintf_s(name, sizeof name, _TRUNCATE, "%.*s", (int)len, nm);
+            size_t tlen; const char *tg = SsName(row + 0x20, &tlen);   // +0x28: the second string, laid out as the name
+            _snprintf_s(tags, sizeof tags, _TRUNCATE, "%.*s", g_emShopPage ? (int)tlen : 0, tg);
+            _snprintf_s(num, sizeof num, _TRUNCATE, "%s\n { objid = %d, item = %d, price = %d, count = %d, name = ", r ? "," : "", obj, item, *(const int *)(row + 0x4C), *(const int *)(row + 0x50));
+            MsPut(&o, num); MsPutQ(&o, name);
+            MsPut(&o, ", family = "); MsPutQ(&o, obj ? g_sdFam[SsFamilyOf(svc, item)].name : "");
+            MsPut(&o, ", tags = "); MsPutQ(&o, tags); MsPut(&o, " }");
+        }
+    }
+    o.cap = on;
+    MsPut(&o, " }\n");
+    return !o.over;
+}
 // the engine's and plugins' answers (no Lua here: a fault is caught without touching Lua's own error handling)
 static int LuaDispatch(int argc, const char *const *argv, char *out, size_t on)
 {
@@ -2465,10 +2629,10 @@ static int LuaDispatch(int argc, const char *const *argv, char *out, size_t on)
         return EngineSetting(argv[1], out, on, NULL);
     }
     if (!_stricmp(name, "engine.modsettings")) { MsLoad(); return MsStateText(out, on); }   // v59: the Mods tab
-    if (!_stricmp(name, "engine.state")) { SdLoad(); return SettingsStateText(out, on); }   // v57: the mods' families
+    if (!_stricmp(name, "engine.state")) return SettingsStateText(out, on);
+    if (!_stricmp(name, "shop.rows")) { if (argc < 2 || !argv[1]) return 0; return ShopRowsText(argv[1], out, on); }   // v67
     if (!_stricmp(name, "engine.set")) {
         if (argc < 3 || !argv[1] || !argv[2]) { strcpy_s(out, on, "engine.set needs a key and a value"); return 1; }
-        SdLoad();
         TsSet(argv[1], argv[2], out, on);
         return 1;
     }

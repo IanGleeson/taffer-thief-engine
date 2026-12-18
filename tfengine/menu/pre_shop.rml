@@ -4,6 +4,8 @@
         <link type="text/template" href="tpl_menu.rml" />
         <link type="text/rcss" href="rcss/shop.rcss" />
         <link type="text/rcss" href="rcss/tfe_shop.rcss" />
+        <!-- Taffer's Engine 1.7.0: each row's classes are its tags (the mods' tfengine/shop.json "tags" rules, written into
+             the row's desc by dxgi.dll), and <tfe_deco /> is an empty element in every row for the mods' stylesheets -->
         <script src="lua/shop.lua"></script>
         <script>
             function on_click()
@@ -18,15 +20,6 @@
         <shop_window data-model="thief_loadout">
             <shop_title>$shop:title</shop_title>
             <shop_cash onclick="on_click()">$shop:fullCash</shop_cash>
-            <!-- Taffer's Engine: the info lines of Taffer's Economy (starting gear rows the engine tags) in boxes beside Cash -->
-            <tfe_infos>
-                <!-- the info boxes (tfe:b1 .. tfe:b8): the engine writes each box's caption (the mods' tfengine/shop.json "boxes")
-                     where the marker below is when it serves this page -->
-                <tfe_info data-for="starting" data-class-tfe_on="it.desc == 'tfe:b1' || it.desc == 'tfe:b2' || it.desc == 'tfe:b3' || it.desc == 'tfe:b4' || it.desc == 'tfe:b5' || it.desc == 'tfe:b6' || it.desc == 'tfe:b7' || it.desc == 'tfe:b8'">
-<!-- tfe:captions -->
-                    <tfe_val><span>{{ it.name }}</span></tfe_val>
-                </tfe_info>
-            </tfe_infos>
             <shop_header class="left">$shop:wares</shop_header>
             <shop_header class="left_count">$shop:count</shop_header>
             <shop_header class="left_cost">$shop:cost</shop_header>
@@ -35,10 +28,11 @@
             <shop_header class="right_cost">$shop:cost</shop_header>
             <shop_panel id="LEFT">
                 <shop_items>
-                    <shop_item data-for="storefront" data-attr-objid="it.objid" data-class-tfe_bm="it.desc == 'tfe:bm'"
+                    <shop_item data-for="storefront" data-attr-objid="it.objid" data-attr-class="it.desc"
                                onfocus="shop.storefront_focus(element)"
                                onkeydown="shop.storefront_keydown(event)"
                                ondblclick="shop.buy(element)">
+                        <tfe_deco />
                         <shop_model class="item" data-attr-objid="it.objid"
                                     data-attr-container="it.container"/>
                         <shop_name><span>{{ it.name }}</span></shop_name>
@@ -53,10 +47,11 @@
                         $shop:itemsPurchased
                     </shop_item_header>
                     <shop_item_empty data-if="cart.size == 0">$shop:noItemsPurchased</shop_item_empty>
-                    <shop_item data-for="cart" data-attr-objid="it.objid" data-class-tfe_bm="it.desc == 'tfe:bm'"
+                    <shop_item data-for="cart" data-attr-objid="it.objid" data-attr-class="it.desc"
                                onfocus="shop.cart_focus(element)"
                                onkeydown="shop.cart_keydown(event)"
                                ondblclick="shop.sell(element)">
+                        <tfe_deco />
                         <shop_model class="item" data-attr-objid="it.objid"
                                     data-attr-container="it.container" />
                         <shop_name><span>{{ it.name }}</span></shop_name>
@@ -66,9 +61,10 @@
                     <shop_item_header>
                         $shop:startingGear
                     </shop_item_header>
-                    <shop_item data-for="starting" data-attr-objid="it.objid" data-class-tfe_info="it.desc == 'tfe:b1' || it.desc == 'tfe:b2' || it.desc == 'tfe:b3' || it.desc == 'tfe:b4' || it.desc == 'tfe:b5' || it.desc == 'tfe:b6' || it.desc == 'tfe:b7' || it.desc == 'tfe:b8'"
+                    <shop_item data-for="starting" data-attr-objid="it.objid" data-attr-class="it.desc"
                                onfocus="shop.starting_focus(element)"
                                onkeydown="shop.starting_keydown(event)">
+                        <tfe_deco />
                         <shop_model class="item" data-attr-objid="it.objid"
                                     data-attr-container="it.container" />
                         <shop_name><span>{{ it.name }}</span></shop_name>

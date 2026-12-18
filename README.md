@@ -8,12 +8,12 @@ Fixes and additions for Thief: The Dark Project Remastered that work at the engi
 - **Script overlays stay right.** Removing one script overlay item, such as a mod's HUD icon, no longer blanks the picture of another or gives it a third item's picture. Mods' scripts can have 256 overlay items at once instead of the game's 64, and every one of them gets its picture, however many are made at the same moment (the game drew only the first 15 of a frame), and can load 1024 different pictures for them instead of 128. An item a script leaves out for a frame, or that was on screen when the pause menu opened, keeps its picture and size (the game showed it blank once drawn again).
 - **Textures.** Uncompressed 32-bit `.dds` textures (used by some texture packs and Thief II material) load with their own colours; the game swapped red and blue in them and could crash.
 - **Shop pictures after a scroll.** Shop rows scrolled into view with the mouse wheel get their item pictures.
-- **A sorted shop that mods add to.** The shop's lists are sorted by type (arrows, bombs and thrown tools, potions, tools, maps and notes, everything else), then by price (or, as a setting, in the order the campaign first offers each item). Black Market offers come right after the regular item. Mods place their own items, and add types, Black Market stand-ins and info boxes, in `tfengine/shop.json` ([docs/shop.md](docs/shop.md)).
+- **A shop mods can arrange and mark.** A mod can have the shop's lists sorted by type and price (Taffer's Tweaks does), place its own items, add types and Black Market stand-ins, and tag rows that its own stylesheet styles (Taffer's Economy's boxes and ribbon), all in `tfengine/shop.json` ([docs/shop.md](docs/shop.md)). The engine itself changes nothing in the shop.
 - **A Lua bridge for the menus.** Menu pages call `tfe_call(name, ...)` to ask the engine or a plugin for something; the settings page works this way.
 - **Settings for mods.** A mod lists its settings in `tfengine/settings.json` and they appear on the settings page's Mods tab; the engine saves them, and the mod's scripts and pages read them ([docs/settings.md](docs/settings.md)). Plugins declare theirs the same way.
 - **Menu pages from every mod.** The game never reads menu pages from mods. With the engine, any mod that is on in Extras > Mods can replace a menu file, every mod's `modscript.lua` runs (the game's hook for mods had room for one), and a mod can add to a page with `menu/ext/<page>.lua` instead of replacing it. See [docs/menu-mods.md](docs/menu-mods.md).
 - **Plugins.** Other native mods load as plugins (DLLs in `tfengine\plugins` in the game folder) instead of each needing its own `dxgi.dll`, and can hook the same game functions without breaking each other. Taffer's Co-op is one. See [Plugins](#plugins).
-- **With Taffer's Engine enabled in Extras > Mods:** Taffer's Economy's saved gold and the fence's cuts sit in boxes beside Cash instead of in your starting gear, Black Market offers carry a ribbon, and Extras > Taffer's Engine has a settings page.
+- **With Taffer's Engine enabled in Extras > Mods:** Extras > Taffer's Engine has a settings page for the settings mods and plugins declare, mods can add to menu pages (scripts and stylesheets) and mark the shop's rows, and the shop's description box follows a buy or sell.
 
 The settings are in `tfengine.txt` in the game's Saved Games folder; [tfengine/README.txt](tfengine/README.txt) lists them.
 
@@ -70,6 +70,6 @@ Windows loads a `dxgi.dll` from the game folder into the game in place of its ow
 - `docs/menu-mods.md`: menu pages, modscript.lua and page extensions in a kpf mod; `docs/shop.md`: a mod's place in the shop (tfengine/shop.json); `docs/settings.md`: a mod's settings (tfengine/settings.json).
 - `tfe_fixes.c`: the fixes and features above, and the menu-file route that reads `tfengine.kpf`'s pages.
 - `tfe_sigs.c`, `tfe_sigs.h`, `sigs/`: the game addresses by byte pattern.
-- `tfengine/`: the mod's files (menu pages, the ribbon picture and the Mods-page picture with their sources in `art_src/`).
+- `tfengine/`: the mod's files (menu pages, and the Mods-page picture with its source in `art_src/`).
 - [analysis/engine-plugins.md](analysis/engine-plugins.md): the research behind the plugin interface and what's planned next (menu pages from every mod, page extensions, a Lua bridge).
 - [docs/devlog.md](docs/devlog.md): the development log. The engine's history before this repository (proxy v46-v52) is in Taffer's Co-op's log.

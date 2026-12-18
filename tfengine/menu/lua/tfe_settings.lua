@@ -2,46 +2,20 @@
 -- tfe_call("engine.state") gives the values and which features are in, tfe_call("engine.set", key, value) changes one
 -- (written to tfengine.txt and applied at once). The page keeps its own copy and redraws from it. The Mods tab (1.5.0)
 -- shows the settings mods declare in their tfengine/settings.json and plugins through the engine
--- (tfe_call("engine.modsettings")); they are saved as <mod>.<key>.
+-- (tfe_call("engine.modsettings")); they are saved as <mod>.<key>. 1.7.0: the Shop tab is gone (the engine has no shop
+-- settings of its own: Taffer's Tweaks and Taffer's Economy declare theirs), and the Mods tab has "order" rows (one row per
+-- item, left / right moves it) and rows greyed out while their "enabledBy" setting is off.
 tfe = tfe or {}
-tfe.tab = tfe.tab or "shop"
+if tfe.tab ~= "engine" and tfe.tab ~= "plugins" then tfe.tab = "mods" end
 tfe.focus_key = nil
 tfe.shown = {}
 
-local TABS = { "shop", "mods", "engine", "plugins" }
+local TABS = { "mods", "engine", "plugins" }
 local PLUGIN_ROWS = 9   -- rows that fit under the heading (708 dp)
 
-local TYPES = {
-    arrows = "Arrows", throwables = "Bombs and Thrown Tools", potions = "Potions", tools = "Tools",
-    maps = "Maps and Notes", other = "Everything Else",
-}
-local ROWS = { "normal", "compact", "dense" }
-local ROWS_LABEL = { normal = "Normal", compact = "Compact", dense = "Dense" }
 local PLACE = { "1st", "2nd", "3rd", "4th", "5th", "6th", "7th", "8th", "9th", "10th", "11th", "12th", "13th", "14th", "15th", "16th" }
 
--- the shop's types: the engine's list (the game's six and any a mod adds in its tfengine/shop.json), else the six
-local function families(st)
-    local list = {}
-    if type(st.families) == "table" and #st.families > 0 then
-        for _, f in ipairs(st.families) do list[#list + 1] = { name = f.name, label = f.label or f.name } end
-    else
-        for _, n in ipairs({ "arrows", "throwables", "potions", "tools", "maps", "other" }) do list[#list + 1] = { name = n, label = TYPES[n] } end
-    end
-    return list
-end
-local function family_label(st, name)
-    for _, f in ipairs(families(st)) do if f.name == name then return f.label end end
-    return name
-end
-
 local HELP = {
-    shopBoxes = "Shows saved gold and the fence's cuts (Taffer's Economy) in boxes beside Cash, instead of as lines in your starting gear.",
-    shopRibbon = "Puts a purple ribbon on Black Market offers, in the wares and in what you have bought.",
-    shopRows = "How tall the shop's rows are: Normal is the game's, Compact fits about 11 rows, Dense about 13.",
-    shopSort = "Sorts the shop's lists by type, then within each type as chosen below. Off keeps the game's own order.",
-    shopSortBy = "Within each type: by price, cheapest first, or in the order the campaign first offers each item. A Black Market offer stays next to the item it copies.",
-    order = "Where this type comes in the shop's lists. Left moves it up, right moves it down.",
-    order_off = "Where this type comes in the shop's lists. Turn on Sort the lists to change it.",
     pictures = "Extras > Mods shows the picture of each mod in the mods folder. Off: this game version moved the code it needs.",
     overlay = "Removing one script overlay item (a mod's HUD icon) no longer blanks or swaps another's picture. Off: this game version moved the code it needs.",
     items = "Mods' scripts can show up to 256 overlay items (HUD icons, menus drawn in the game) at once, instead of the game's 64. Off: this game version reads the item table in a way the engine doesn't know.",
@@ -52,7 +26,7 @@ local HELP = {
     chain = "Another mod that is also a dxgi.dll (ReShade, Luma, a mouse fix) works beside this one when it is renamed dxgi_chain.dll (or dxgi_reshade.dll) in the game folder, or named by dxgiChain in tfengine.txt: the game's graphics calls go on to it. Windows: no other one is set up.",
     frame = "Overlay items made or redrawn in the same moment all get their pictures; the game drew only the first 15 and left the rest blank. Off: this game version moved the code it needs.",
     icons = "Shop rows scrolled into view with the mouse wheel get their item pictures. Off: this game version moved the code it needs.",
-    lists = "Lets the shop's lists be sorted and lets this mod's shop page mark rows. Off: this game version moved the code it needs.",
+    lists = "Lets mods sort the shop's lists (Taffer's Tweaks) and mark rows with tags their stylesheets style (Taffer's Economy's boxes and ribbon). Off: this game version moved the code it needs.",
     menu = "Loads menu pages from every mod that is on in Extras > Mods, in the order of its list (this mod's shop and settings pages among them).",
     ext = "Runs every mod's modscript.lua, not only the first one found, and lets mods add to a game page (menu/ext/<page>.lua) instead of replacing it.",
     lua = "Lets this page show and change the settings, and plugins answer menu pages (tfe_call). Off: this game version moved the code it needs.",
@@ -95,18 +69,6 @@ local function set(key, value)
     return false
 end
 
-local function order_list(st)
-    local known, list, seen = {}, {}, {}
-    for _, f in ipairs(families(st)) do known[f.name] = true end
-    for name in string.gmatch(tostring(st.shopOrder or ""), "[^,%s]+") do
-        if known[name] and not seen[name] then list[#list + 1] = name seen[name] = true end
-    end
-    for _, f in ipairs(families(st)) do
-        if not seen[f.name] then list[#list + 1] = f.name seen[f.name] = true end
-    end
-    return list
-end
-
 local function set_html(doc, id, html)
     if tfe.shown[id] == html then return false end
     local el = doc:GetElementById(id)
@@ -133,15 +95,38 @@ end
 
 local function onoff(v) return (v == 1 or v == true) and "On" or "Off" end
 
--- a Mods tab row: its key is "m_<owner>_<row>" (places in tfe.ms)
+-- a Mods tab row: its key is "m_<owner>_<row>", or "m_<owner>_<row>_<place>" for an item of an order row (places in tfe.ms)
 local function mod_row(key)
-    local oi, ri = string.match(key or "", "^m_(%d+)_(%d+)$")
+    local oi, ri, ii = string.match(key or "", "^m_(%d+)_(%d+)_(%d+)$")
+    if oi == nil then oi, ri = string.match(key or "", "^m_(%d+)_(%d+)$") end
     local ms = tfe.ms
     if oi == nil or ms == nil then return nil end
     local o = ms.owners[tonumber(oi)]
     local r = o ~= nil and o.rows[tonumber(ri)] or nil
     if r == nil or r.key == nil then return nil end
-    return o, r
+    return o, r, tonumber(ii)
+end
+
+-- an order row's items in their order now (the value: the items' values joined by commas)
+local function order_values(r)
+    local list = {}
+    for v in string.gmatch(tostring(r.value or ""), "[^,%s]+") do list[#list + 1] = v end
+    return list
+end
+local function item_label(r, v)
+    for _, it in ipairs(r.items or {}) do if it.value == v then return it.label end end
+    return v
+end
+
+-- the row its enabledBy names (an onoff of the same owner); nil when it has none
+local function enabler(o, r)
+    if r.enabledBy == nil then return nil end
+    for _, x in ipairs(o.rows or {}) do if x.key == r.enabledBy then return x end end
+    return nil
+end
+local function row_enabled(o, r)
+    local e = enabler(o, r)
+    return e == nil or e.value == "1"
 end
 
 local function mod_value_text(r)
@@ -166,8 +151,14 @@ local function mods_rows(st)
         for ri, r in ipairs(o.rows or {}) do
             if r.heading ~= nil then
                 rows = rows .. '<tfe_sethead class="sub">' .. esc(r.heading) .. '</tfe_sethead>'
+            elseif r.key ~= nil and r.type == "order" then
+                rows = rows .. '<tfe_sethead class="sub">' .. esc(r.label or r.key) .. '</tfe_sethead>'
+                local can = st.feat ~= nil and st.feat.lua and row_enabled(o, r)
+                for i, v in ipairs(order_values(r)) do
+                    rows = rows .. row("m_" .. oi .. "_" .. ri .. "_" .. i, item_label(r, v), PLACE[i] or tostring(i), can)
+                end
             elseif r.key ~= nil then
-                rows = rows .. row("m_" .. oi .. "_" .. ri, r.label or r.key, mod_value_text(r), st.feat ~= nil and st.feat.lua)
+                rows = rows .. row("m_" .. oi .. "_" .. ri, r.label or r.key, mod_value_text(r), st.feat ~= nil and st.feat.lua and row_enabled(o, r))
             end
         end
     end
@@ -190,32 +181,14 @@ function tfe.render()
         rows = '<tfe_sethead>Taffer\'s Engine</tfe_sethead>'
             .. '<tfe_note>Taffer\'s Engine\'s dxgi.dll (1.3.0 or later, in the game folder) isn\'t running, or this game version moved the code it needs, so these settings can\'t be shown or changed.</tfe_note>'
         help = ""
-    elseif tfe.tab == "shop" then
-        local can = st.feat ~= nil and st.feat.lua and st.feat.lists
-        rows = '<tfe_sethead>The shop page</tfe_sethead>'
-            .. row("shopBoxes", "Info boxes beside Cash", onoff(st.shopBoxes), can)
-            .. row("shopRibbon", "Black Market ribbon", onoff(st.shopRibbon), can)
-            .. row("shopRows", "Shop rows", ROWS_LABEL[st.shopRows] or "Compact", can)
-            .. '<tfe_sethead>Sorting</tfe_sethead>'
-            .. row("shopSort", "Sort the lists", onoff(st.shopSort), can)
-            .. row("shopSortBy", "Within a type", st.shopSortBy == "campaign" and "Campaign order" or "Price", can and st.shopSort == 1)
-        for i, name in ipairs(order_list(st)) do
-            rows = rows .. row("ord_" .. name, family_label(st, name), PLACE[i] or tostring(i), can and st.shopSort == 1)
-        end
-        local key = tfe.focus_key
-        if key ~= nil and string.sub(key, 1, 4) == "ord_" then key = (st.shopSort == 1) and "order" or "order_off" end
-        help = HELP[key] or "Select a setting to change it. The shop shows a change the next time it opens."
-        if st.feat == nil or not st.feat.lists then
-            help = "This game version moved code the shop settings rely on, so they can't be changed until Taffer's Engine is updated."
-        elseif tfe.why ~= nil then
-            help = "Not changed: " .. tfe.why
-        elseif st.unsaved then
-            help = "The last change counts until you quit, but it couldn't be saved to the settings file."
-        end
     elseif tfe.tab == "mods" then
         rows = mods_rows(st)
-        local _, r = mod_row(tfe.focus_key)
+        local o, r = mod_row(tfe.focus_key)
         help = (r ~= nil and r.help) or (r == nil and "Select a setting to change it.") or ""
+        if r ~= nil and not row_enabled(o, r) then
+            local e = enabler(o, r)
+            help = help .. " Turn on " .. ((e and e.label) or r.enabledBy) .. " to change it."
+        end
         if tfe.why ~= nil then
             help = "Not changed: " .. tfe.why
         elseif st.unsaved then
@@ -341,10 +314,20 @@ function tfe.cycle(key, dir)
     if st == nil or st.feat == nil or not st.feat.lua then return end
     local d = (dir == nil or dir == 0) and 1 or dir
     if string.sub(key, 1, 2) == "m_" then
-        local o, r = mod_row(key)
-        if r == nil then return end
+        local o, r, ii = mod_row(key)
+        if r == nil or not row_enabled(o, r) then return end
         local v
-        if r.type == "onoff" then
+        if r.type == "order" then
+            local list = order_values(r)
+            local to = (ii or 0) + d
+            if ii == nil or to < 1 or to > #list then return end
+            list[ii], list[to] = list[to], list[ii]
+            if not set(o.name .. "." .. r.key, table.concat(list, ",")) then tfe.render() return end
+            tfe.focus_key = string.gsub(key, "_%d+$", "_" .. to)   -- the focus moves with the item
+            thief.sfx_play("tick2")
+            tfe.render()
+            return
+        elseif r.type == "onoff" then
             v = (r.value == "1") and "0" or "1"
         elseif r.type == "choice" then
             local list = r.choices or {}
@@ -368,33 +351,6 @@ function tfe.cycle(key, dir)
         tfe.render()
         return
     end
-    if not st.feat.lists then return end
-    if key == "shopBoxes" or key == "shopRibbon" or key == "shopSort" then
-        local v = (st[key] == 1) and 0 or 1
-        if not set(key, v) then tfe.render() return end
-    elseif key == "shopRows" then
-        local at = 2
-        for i, r in ipairs(ROWS) do if r == st.shopRows then at = i end end
-        local to = ((at - 1 + d) % #ROWS) + 1
-        if not set(key, ROWS[to]) then tfe.render() return end
-    elseif key == "shopSortBy" then
-        if st.shopSort ~= 1 then return end
-        if not set(key, st.shopSortBy == "campaign" and "price" or "campaign") then tfe.render() return end
-    elseif string.sub(key, 1, 4) == "ord_" then
-        if st.shopSort ~= 1 then return end
-        local name = string.sub(key, 5)
-        local list = order_list(st)
-        local at = 0
-        for i, n in ipairs(list) do if n == name then at = i end end
-        local to = at + d
-        if at == 0 or to < 1 or to > #list then return end
-        list[at], list[to] = list[to], list[at]
-        if not set("shopOrder", table.concat(list, ",")) then tfe.render() return end
-    else
-        return
-    end
-    thief.sfx_play("tick2")
-    tfe.render()
 end
 
 function tfe.on_keydown(ev)

@@ -33,6 +33,8 @@ Put it in the mod, at `tfengine/settings.json` (in the kpf: `tfengine/settings.j
     - `onoff`: On or Off, saved as `1` or `0`. `default`: `true` / `false`.
     - `choice`: one of `choices`, each a text (value and label alike) or `{ "value": ..., "label": ... }`. The value is saved and the label shown. Values are one line of at most 64 characters. At most 32 choices.
     - `number`: from `min` to `max` (default 0 to 100), in steps of `step` (default 1). The arrow keys stop at the ends; a click goes round from the top back to `min`.
+    - `order` (1.7.0): a list put in order. `items` as for `choices`, or `"itemsFrom": "shop.families"` for the shop's types (the game's and the mods'; [shop.md](shop.md)). The page shows the label as a heading and one row per item with its place; left and right move it. Saved as the values joined by commas; a saved list that leaves items out gets them added at the end, in their own order. `default`: values in order (the items' own order without one). Values mustn't contain commas or spaces.
+  - `enabledBy` (1.7.0): the key of an `onoff` setting of the same mod. While that is off, the row is greyed out and can't be changed, and its help line says what to turn on.
   - `default`: the value while the player hasn't changed it. Without one: Off, the first choice, or `min`.
 
 The engine reads the file of every mod that is on in Extras > Mods, and again when the mod list changes. A mod that is off has no settings on the page. Mistakes go to the engine's log (`tfengine_<number>.log` in Saved Games) with the mod's name and the line: a file that isn't valid JSON is left out whole, a row with a mistake is left out on its own.
@@ -75,6 +77,8 @@ local time = ("flaretime" in s) ? s.flaretime.tointeger() : 30;
 Read it when your script starts (a mission loading, a save loading). A change on the settings page reaches the script the next time it reads the file. Each player has their own file, so in a co-op game each player's settings are their own.
 
 A value someone typed into the file by hand may not be one of yours. The engine fixes the values it hands out (below), but a script reading the file gets the text as it is: check it.
+
+A page extension knows its own mod's name while its file runs, as `tfe_ext.cur_mod` (keep it: `local MOD = tfe_ext.cur_mod`), so it can ask for `MOD .. ".flareTime"` and still work when the mod is installed from the Workshop. In `tfengine/shop.json`, `"@self.<key>"` does the same ([shop.md](shop.md)).
 
 ## In a menu page
 

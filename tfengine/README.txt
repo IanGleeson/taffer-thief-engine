@@ -1,4 +1,4 @@
-TAFFER'S ENGINE  1.6.0
+TAFFER'S ENGINE  1.7.0
 ======================
 
 WHAT IT DOES
@@ -8,25 +8,22 @@ WHAT IT DOES
   while it is enabled in Extras > Mods.
 
   The shop:
-    - Taffer's Economy's saved gold, the fence's cut of your loot and the
-      fence's cut of your gear sit in boxes beside Cash, instead of as lines
-      in your starting gear. Each box shows only when its line exists. Other
-      mods can add boxes of their own (tfengine/shop.json).
-    - Black Market offers carry a purple ribbon, in the wares and in what
-      you have bought.
+    - Mods can sort the shop's lists and mark rows that their own pages
+      style: Taffer's Tweaks sorts them by type and price, Taffer's Economy
+      puts its saved gold and the fence's cuts in boxes beside Cash and a
+      ribbon on Black Market offers. The engine changes nothing in the shop
+      by itself (since 1.7.0: those settings are now the mods' own).
+    - After you buy or sell the last of an item, the description at the
+      bottom shows the item that takes its place (the game kept showing the
+      one that had gone).
 
   Extras > Taffer's Engine, the settings page:
-    Shop    - the boxes and the ribbon on or off, the rows' height; sorting the shop's lists
-              on or off, within a type by price or in campaign order, and
-              the order of the types (arrows, bombs and thrown tools,
-              potions, tools, maps and notes, everything else, and any a
-              mod adds). Left and Right change a setting; the shop shows
-              the change the next time it opens. A tab longer than the page
-              scrolls.
-    Mods    - settings other mods and plugins put here, under each mod's
-              name, in the order of Extras > Mods. A mod that is off has
-              none here. Each one's help line says when a change takes
-              effect.
+    Mods    - the settings mods and plugins put here, under each mod's
+              name, in the order of Extras > Mods (Taffer's Tweaks' shop
+              sorting and rows, Taffer's Economy's boxes and ribbon among
+              them). A mod that is off has none here. Left and Right change
+              a setting; each one's help line says when a change takes
+              effect. A tab longer than the page scrolls.
     Engine  - what dxgi.dll does in this game: each of its fixes, on or
               off, and where the settings file is.
     Plugins - the plugins dxgi.dll loaded (see PLUGINS below), with their
@@ -35,9 +32,10 @@ WHAT IT DOES
   dxgi.dll also reads menu pages from every mod that is on in Extras >
   Mods (the game only reads its own), runs every mod's modscript.lua (the
   game ran only the first it found), and lets mods add to a game page
-  instead of replacing it. Taffer's Co-op's page comes in this way. For
-  modders: docs/menu-mods.md in the engine's repository, and
-  docs/settings.md for a mod's settings on the Mods tab.
+  instead of replacing it, with scripts and stylesheets. Taffer's Co-op's
+  page comes in this way. For modders: docs/menu-mods.md in the engine's
+  repository, docs/settings.md for a mod's settings on the Mods tab, and
+  docs/shop.md for the shop.
 
   dxgi.dll's other fixes work without this mod: Extras > Mods shows each
   mod's picture, a mod's HUD icon no longer blanks another's picture when it
@@ -46,12 +44,11 @@ WHAT IT DOES
   once, and load 1024 different pictures instead of 128; an item a mod
   stops drawing for a while, or that was showing when the pause menu
   opened, keeps its picture, uncompressed 32-bit .dds
-  textures get their own colours (the game swapped red and blue), shop rows scrolled in with the mouse wheel get their pictures,
-  and the shop's lists are sorted by type, then in the order the campaign
-  first offers each item.
+  textures get their own colours (the game swapped red and blue), and shop
+  rows scrolled in with the mouse wheel get their pictures.
 
 KNOWN LIMITATIONS
-  - Needs the dxgi.dll from Taffer's Engine 1.5.0 or later in the game
+  - Needs the dxgi.dll from Taffer's Engine 1.7.0 or later in the game
     folder (Taffer's Co-op's download includes it). Without it the shop and
     the Extras page are the game's own.
   - Windows 11's Smart App Control blocks DLLs that aren't signed, and
@@ -69,18 +66,6 @@ SETTINGS
     %USERPROFILE%\Saved Games\Nightdive Studios\Thief Remastered\tfengine.txt
   one per line, as key=value. The file can also be edited by hand while the
   game isn't running:
-    shopSort=1        sort the shop's lists (0 = the game's own order)
-    shopOrder=arrows,throwables,potions,tools,maps,other
-                      the order of the types
-    shopSortBy=price  within a type: price, cheapest first (the default),
-                      or campaign (the order the campaign first offers each
-                      item)
-    shopItems=        archetype names that come first in their type, in
-                      that order, e.g. shopItems=GasArrow,FireArr
-    shopBoxes=1       the boxes beside Cash (0 = lines in the starting gear)
-    shopRibbon=1      the Black Market ribbon
-    shopRows=compact  the shop rows' height: normal (the game's), compact
-                      (the default, about 11 rows) or dense (about 13)
     dxgiChain=        another mod's dxgi.dll, renamed, that the game's
                       graphics calls go on to (a file name in the game
                       folder); without it dxgi_chain.dll, then
@@ -119,7 +104,7 @@ INSTALLING
 Problems? dxgi.dll's log is tfengine_<number>.log in
   %USERPROFILE%\Saved Games\Nightdive Studios\Thief Remastered\
   (one per game start). Its lines start with "menu files", "shop",
-  "settings", "settings page" and "plugins". A plugin may write a log of its own
+  "shop lists", "shop tags", "settings" and "plugins". A plugin may write a log of its own
   there (Taffer's Co-op: tfcoop_<number>.log).
 
-by Taffer - version 1.6.0
+by Taffer - version 1.7.0
