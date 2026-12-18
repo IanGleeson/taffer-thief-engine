@@ -17,10 +17,12 @@ WHAT IT DOES
 
   Extras > Taffer's Engine, the settings page:
     Shop    - the boxes and the ribbon on or off; sorting the shop's lists
-              on or off, and the order of the six types (arrows, bombs and
-              thrown tools, potions, tools, maps and notes, everything
-              else). Left and Right change a setting; the shop shows the
-              change the next time it opens.
+              on or off, within a type by price or in campaign order, and
+              the order of the types (arrows, bombs and thrown tools,
+              potions, tools, maps and notes, everything else, and any a
+              mod adds). Left and Right change a setting; the shop shows
+              the change the next time it opens. A tab longer than the page
+              scrolls.
     Engine  - what dxgi.dll does in this game: each of its fixes, on or
               off, and where the settings file is.
     Plugins - the plugins dxgi.dll loaded (see PLUGINS below), with their
@@ -55,6 +57,9 @@ SETTINGS
     shopSort=1        sort the shop's lists (0 = the game's own order)
     shopOrder=arrows,throwables,potions,tools,maps,other
                       the order of the types
+    shopSortBy=price  within a type: price, cheapest first (the default),
+                      or campaign (the order the campaign first offers each
+                      item)
     shopItems=        archetype names that come first in their type, in
                       that order, e.g. shopItems=GasArrow,FireArr
     shopBoxes=1       the boxes beside Cash (0 = lines in the starting gear)

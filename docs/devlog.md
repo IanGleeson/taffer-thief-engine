@@ -139,3 +139,14 @@ The game reads menu pages only from base.kpf, <game>\local (with -local) and a c
   in campaign order by type, the Black Market deals (stand-ins) sorted as their items, ribbons from tfecon's marker; 0 ERROR.
   The boxes weren't on screen (a new game has no saved gold or fence's cut).
 - etest.ps1: swaps a test mod in for the test copy's own (put back afterwards), -Debug, the shop step.
+
+### Shop by price; the settings page scrolls (18 December 2026, still 1.4.0)
+
+- User: the default within a family is price, cheapest first (+0x4C, the data model's price; the debug log now prints it,
+  and run p1 matched it with the screen: 25, 40, 50, 110, 155, 240, 150, 250). The item order breaks ties; a marked offer
+  keeps the plain row's price key, so it stays next to it. shopSortBy=campaign is v49's order. Settings page row "Within a
+  type" (Price / Campaign order).
+- User: the settings page's tabs scroll (more settings to come): tfe_setrows overflow-y auto (the game's menu.rcss styles
+  the scrollbar), rows 12dp narrower for it, position relative (offset_top from it); the focused row is kept in view
+  (moved just enough, a heading right above a row coming with it: run p1 showed the first heading hidden after scrolling
+  back, fixed, run p2).

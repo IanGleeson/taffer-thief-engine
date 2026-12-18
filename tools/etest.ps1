@@ -18,6 +18,7 @@
 #     extras    main menu -> Extras (from the top: Continue is never pressed)
 #     settings  Extras -> Taffer's Engine (the link the extension adds before Back)
 #     ribbon    settings page, Shop tab: Black Market ribbon off and back on, tfengine.txt read after each
+#     scroll    settings page, Shop tab: down past the last row (the rows scroll) and back up
 #     plugins   settings page -> the Plugins tab
 #     back      Esc back to the main menu
 #     shop      main menu -> New Game -> Lord Bafford's Manor -> its shop (no save loaded), then the log's shop lines
@@ -113,6 +114,7 @@ try {
                 K right 1 400; $b = Setting 'shopRibbon'
                 "  tfengine.txt shopRibbon: $was -> $a -> $b"
             }
+            'scroll' { K down 14 150; Shot scrolled; K up 14 150; Shot scrolled_back }   # settings page, Shop tab: past the last row and back
             'plugins' { K pgdn 2 400; Shot plugins }
             'back' { K esc 3 600; Shot back }
             'shop' {

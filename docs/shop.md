@@ -1,6 +1,6 @@
 # The shop in a mod: tfengine/shop.json
 
-Taffer's Engine sorts the shop's lists by type, then in the order the campaign first offers each item. With TFENGINE enabled it also shows info boxes beside Cash and puts a ribbon on marked offers. The engine only knows the game's own items. A mod that adds items, boxes or offers describes them in `tfengine/shop.json` inside its kpf, and the engine reads that file from every enabled mod (Taffer's Engine 1.4.0 and later). The file is read again when the mod list changes in Extras > Mods.
+Taffer's Engine sorts the shop's lists by type, then by price (or, as a player setting, in the order the campaign first offers each item; that order also breaks ties between equal prices). With TFENGINE enabled it also shows info boxes beside Cash and puts a ribbon on marked offers. The engine only knows the game's own items. A mod that adds items, boxes or offers describes them in `tfengine/shop.json` inside its kpf, and the engine reads that file from every enabled mod (Taffer's Engine 1.4.0 and later). The file is read again when the mod list changes in Extras > Mods.
 
 ```json
 {

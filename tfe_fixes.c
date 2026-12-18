@@ -209,11 +209,12 @@ static void InstallShopIconFix(unsigned char *img)   // DllMain: no game threads
 // Row: +0 list kind, +8 the name (MSVC std::string: text inline under 16 characters, size +0x18, capacity +0x20; not
 // self-referential, so rows move byte for byte), +0x28 a second string, +0x48 the item's object id, +0x4C / +0x50 numbers.
 // Order: by type - each row's family (the most specific family archetype it inherits from: Object.InheritsFrom through the
-// object script service), the families in the order of the setting shopOrder - then each item in its place in the item
+// object script service), the families in the order of the setting shopOrder - then (v58, user: the default) by price,
+// cheapest first (+0x4C), the item order breaking ties; or (shopSortBy=campaign, v49's) by each item's place in the item
 // order (a row takes the place of the most specific entry it inherits from, so an item built on one sorts with it; one
 // built on none goes to the end of its family). Then by name, a marked row (a Black Market offer) right after the plain one
-// of the same name; a stand-in row (a Black Market "deal": an object sold in place of another, which a quest value names)
-// takes the family and place of the item it stands in for.
+// of the same name, whatever it costs; a stand-in row (a Black Market "deal": an object sold in place of another, which a
+// quest value names) takes the family and place of the item it stands in for.
 // v57: the families, the item order, the stand-ins, the markers and the info boxes (ShopTag) were lists in here, our own
 // mods' items among them. The engine now has the game's own families and items (SD_GAME_*), and every enabled mod adds its
 // own in tfengine/shop.json (SdLoad, read through the menu-file route whenever the mod list changes; docs/shop.md):
@@ -222,8 +223,8 @@ static void InstallShopIconFix(unsigned char *img)   // DllMain: no game threads
 //     "standins": [ { "archetype": "TP_BMSlot1", "quest": "tp_bm_s1" } ],
 //     "markers":  [ " (Black Market" ],
 //     "boxes":    [ { "archetype": "TP_PurseLabel", "caption": "Saved gold" } ] }
-// Settings (tfengine.txt): shopSort=0 leaves the game's order; shopOrder = the families' names in order; shopItems =
-// archetype names that come first, in that order.
+// Settings (tfengine.txt): shopSort=0 leaves the game's order; shopOrder = the families' names in order; shopSortBy = price
+// (the default) or campaign, within a family; shopItems = archetype names that come first, in that order.
 #define SS_ROW 0x58
 static volatile long g_emShopPage;   // v51: the shop page in use is tfengine.kpf's (InstallMenuFiles) - rows get tagged
 #define SS_MAX 256
@@ -270,6 +271,7 @@ static int g_ssRank[SD_FAMS];       // family -> place in the order
 static char g_ssOrderSetting[256];  // shopOrder as set (applied to the families the mods bring)
 static volatile long g_ssLogged;
 static int g_ssOn;                  // v51: the sort (setting shopSort); the wrapper is in for the shop page's tags too
+static int g_ssByPrice = 1;         // v58: within a family by price (shopSortBy=price, the default) or by the item order (campaign)
 static int g_stBoxes = 1, g_stRibbon = 1;   // v52: the shop page's info boxes / Black Market ribbon (shopBoxes, shopRibbon)
 static void SdLoad(void);           // below the menu-file route (it reads the mods' files through it)
 
@@ -326,7 +328,7 @@ static void ShopSort(int kind)
     QuestRelease(q);
     static int itemArch[SS_ITEMS_MAX];
     for (int e = 0; e < g_ssItems; e++) itemArch[e] = SsNamed(svc, g_ssItem[e]);   // 0: not in this game (a mod that's off)
-    static struct { int fam, bm, idx, place; size_t len, base; const char *name; } k[SS_MAX];   // game thread only
+    static struct { int fam, bm, idx, place, price; size_t len, base; const char *name; } k[SS_MAX];   // game thread only
     for (int i = 0; i < n; i++) {
         const unsigned char *r = begin + (size_t)i * SS_ROW;
         int obj = *(const int *)(r + 0x48);
@@ -335,6 +337,7 @@ static void ShopSort(int kind)
             for (int s = 0; a && s < g_sdStands; s++) if (standArch[s] == a && standFor[s] < 0) { obj = standFor[s]; break; }
         }
         k[i].idx = i;
+        k[i].price = *(const int *)(r + 0x4C);   // v58: the data model's price
         k[i].name = SsName(r, &k[i].len);
         k[i].base = SsBaseLen(k[i].name, k[i].len);
         k[i].bm = k[i].base < k[i].len;
@@ -358,14 +361,15 @@ static void ShopSort(int kind)
     for (int i = 0; i < n; i++) {   // a marked row: the family and place of the plain row of the same name, if there is one
         if (!k[i].bm) continue;
         for (int j = 0; j < n; j++)
-            if (!k[j].bm && k[j].len == k[i].base && _strnicmp(k[j].name, k[i].name, k[i].base) == 0) { k[i].fam = k[j].fam; k[i].place = k[j].place; break; }
+            if (!k[j].bm && k[j].len == k[i].base && _strnicmp(k[j].name, k[i].name, k[i].base) == 0) { k[i].fam = k[j].fam; k[i].place = k[j].place; k[i].price = k[j].price; break; }
     }
     int perm[SS_MAX];
     for (int i = 0; i < n; i++) perm[i] = i;
-    for (int i = 1; i < n; i++) {   // insertion sort (stable): family, place, name without the marker, plain first, name
+    for (int i = 1; i < n; i++) {   // insertion sort (stable): family, price (or place), place, name without the marker, plain first, name
         int x = perm[i], j = i - 1;
         for (; j >= 0; j--) {
             int y = perm[j], c = g_ssRank[k[y].fam] - g_ssRank[k[x].fam];
+            if (!c && g_ssByPrice) c = (k[y].price > k[x].price) - (k[y].price < k[x].price);
             if (!c) c = k[y].place - k[x].place;
             if (!c) c = SsCmp(k[y].name, k[y].base, k[x].name, k[x].base);
             if (!c) c = k[y].bm - k[x].bm;
@@ -381,7 +385,7 @@ static void ShopSort(int kind)
         Log("shop sort: list %d, %d rows%s", kind, n, moved ? "" : " (already in order)");
         for (int i = 0; i < n; i++) {
             int p = k[perm[i]].place;
-            Log("shop sort:   %-10s %-16s %.*s", g_sdFam[k[perm[i]].fam].name, p == SS_UNLISTED ? "(not listed)" : g_ssItem[p], (int)k[perm[i]].len, k[perm[i]].name);
+            Log("shop sort:   %-10s %6d %-16s %.*s", g_sdFam[k[perm[i]].fam].name, k[perm[i]].price, p == SS_UNLISTED ? "(not listed)" : g_ssItem[p], (int)k[perm[i]].len, k[perm[i]].name);
         }
     }
     if (!moved) return;
@@ -516,6 +520,7 @@ static void InstallShopSort(unsigned char *img)   // DllMain: no game threads ye
 {
     g_ssOn = EngineSettingInt("shopSort", 1);
     if (!g_ssOn) Log("shop sort: off (tfengine.txt shopSort=0)");
+    { char by[16]; EngineSetting("shopSortBy", by, sizeof by, "price"); g_ssByPrice = _stricmp(by, "campaign") != 0; }   // v58
     g_stBoxes = EngineSettingInt("shopBoxes", 1);    // v52
     g_stRibbon = EngineSettingInt("shopRibbon", 1);
     SdGame();   // v57: the game's own until the mods' are read (SdLoad)
@@ -1311,10 +1316,10 @@ static int SettingsStateText(char *body, size_t bn)
     }
     int n = _snprintf_s(body, bn, _TRUNCATE,
         "return { version = \"%s\", file = %s,\n"
-        "  shopSort = %d, shopOrder = %s, shopBoxes = %d, shopRibbon = %d, shopItems = %s,\n"
+        "  shopSort = %d, shopSortBy = \"%s\", shopOrder = %s, shopBoxes = %d, shopRibbon = %d, shopItems = %s,\n"
         "  unsaved = %s, plugins = { %s }, families = { %s },\n"
         "  feat = { pictures = %s, overlay = %s, icons = %s, lists = %s, menu = %s, lua = %s, ext = %s } }\n",
-        TFE_VERSION, fileQ, EngineSettingInt("shopSort", 1) ? 1 : 0, ord, g_stBoxes ? 1 : 0, g_stRibbon ? 1 : 0, itemsQ,
+        TFE_VERSION, fileQ, EngineSettingInt("shopSort", 1) ? 1 : 0, g_ssByPrice ? "price" : "campaign", ord, g_stBoxes ? 1 : 0, g_stRibbon ? 1 : 0, itemsQ,
         g_tsUnsaved ? "true" : "false", plug, fams,
         (f & FEAT_PICTURES) ? "true" : "false", (f & FEAT_OVERLAY) ? "true" : "false", (f & FEAT_ICONS) ? "true" : "false",
         (f & FEAT_LISTS) ? "true" : "false", (f & FEAT_MENU) ? "true" : "false", (f & FEAT_LUA) ? "true" : "false",
@@ -1339,6 +1344,16 @@ static void TsSet(const char *key, const char *v0, char *msg, size_t mn)
         g_tsUnsaved = !ok;
         *TS_FLAGS[i].flag = on && (TS_FLAGS[i].flag != &g_ssOn || g_ssOrig);   // the sort needs the wrapper in
         Log("settings page: %s %s%s", TS_FLAGS[i].key, on ? "on" : "off", ok ? "" : " (ERROR tfengine.txt not written)");
+        strcpy_s(msg, mn, "ok");
+        return;
+    }
+    if (!_stricmp(key, "shopSortBy")) {   // v58
+        int price = !_stricmp(val, "price");
+        if (!price && _stricmp(val, "campaign")) { _snprintf_s(msg, mn, _TRUNCATE, "shopSortBy: \"%s\" is not price or campaign", val); return; }
+        int ok = EngineSettingPut("shopSortBy", price ? "price" : "campaign");
+        g_tsUnsaved = !ok;
+        g_ssByPrice = price;
+        Log("settings page: shopSortBy %s%s", price ? "price" : "campaign", ok ? "" : " (ERROR tfengine.txt not written)");
         strcpy_s(msg, mn, "ok");
         return;
     }

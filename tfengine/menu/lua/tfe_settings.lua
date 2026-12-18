@@ -33,7 +33,8 @@ end
 local HELP = {
     shopBoxes = "Shows saved gold and the fence's cuts (Taffer's Economy) in boxes beside Cash, instead of as lines in your starting gear.",
     shopRibbon = "Puts a purple ribbon on Black Market offers, in the wares and in what you have bought.",
-    shopSort = "Sorts the shop's lists by type, then by when the campaign first offers each item. Off keeps the game's own order.",
+    shopSort = "Sorts the shop's lists by type, then within each type as chosen below. Off keeps the game's own order.",
+    shopSortBy = "Within each type: by price, cheapest first, or in the order the campaign first offers each item. A Black Market offer stays next to the item it copies.",
     order = "Where this type comes in the shop's lists. Left moves it up, right moves it down.",
     order_off = "Where this type comes in the shop's lists. Turn on Sort the lists to change it.",
     pictures = "Extras > Mods shows the picture of each mod in the mods folder. Off: this game version moved the code it needs.",
@@ -130,6 +131,7 @@ function tfe.render()
             .. row("shopRibbon", "Black Market ribbon", onoff(st.shopRibbon), can)
             .. '<tfe_sethead>Sorting</tfe_sethead>'
             .. row("shopSort", "Sort the lists", onoff(st.shopSort), can)
+            .. row("shopSortBy", "Within a type", st.shopSortBy == "campaign" and "Campaign order" or "Price", can and st.shopSort == 1)
         for i, name in ipairs(order_list(st)) do
             rows = rows .. row("ord_" .. name, family_label(st, name), PLACE[i] or tostring(i), can and st.shopSort == 1)
         end
@@ -217,11 +219,29 @@ function tfe.on_show(doc)
     focus_first()
 end
 
+-- the rows scroll: the focused one is kept in view (moved just enough, as a list does)
+local function keep_in_view(key)
+    local doc = tfe.doc
+    local rows = doc and doc:GetElementById("tfe_setrows")
+    local el = doc and key and doc:GetElementById("tfe_row_" .. key)
+    if rows == nil or el == nil then return end
+    local top, bottom = el.offset_top, el.offset_top + el.offset_height
+    local prev = el.previous_sibling   -- a heading right above the row comes into view with it
+    if prev ~= nil and prev.tag_name == "tfe_sethead" then top = prev.offset_top end
+    local view = rows.client_height
+    if top < rows.scroll_top then
+        rows.scroll_top = top - 8
+    elseif bottom > rows.scroll_top + view then
+        rows.scroll_top = bottom - view + 8
+    end
+end
+
 function tfe.set_focus(key)
     if tfe.focus_key ~= key then
         tfe.focus_key = key
         tfe.render()
     end
+    keep_in_view(key)
 end
 
 function tfe.set_tab(tab)
@@ -237,6 +257,9 @@ function tfe.cycle(key, dir)
     if key == "shopBoxes" or key == "shopRibbon" or key == "shopSort" then
         local v = (st[key] == 1) and 0 or 1
         if not set(key, v) then tfe.render() return end
+    elseif key == "shopSortBy" then
+        if st.shopSort ~= 1 then return end
+        if not set(key, st.shopSortBy == "campaign" and "price" or "campaign") then tfe.render() return end
     elseif string.sub(key, 1, 4) == "ord_" then
         if st.shopSort ~= 1 then return end
         local name = string.sub(key, 5)

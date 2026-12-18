@@ -63,16 +63,19 @@ tfe_ocontent {
     padding-top: 16dp;
 }
 
-/* two headings and nine rows fill it exactly (2 x 48 + 9 x 68 = 708) */
+/* the rows scroll when there are more than fit (two headings and nine rows: 2 x 48 + 9 x 68 = 708); the rows leave room
+   for the scrollbar (menu.rcss: 8dp) */
 tfe_setrows {
     display: block;
     height: 708dp;
     overflow-y: auto;
+    overflow-x: hidden;
+    position: relative;   /* the rows' offset_top is measured from here (tfe_settings.lua keep_in_view) */
 }
 
 tfe_sethead {
     display: block;
-    width: 1192dp;
+    width: 1180dp;
     height: 40dp;
     margin: 0dp 13dp 8dp 13dp;
     padding: 0dp 32dp;
@@ -89,7 +92,7 @@ tfe_srow {
     display: flex;
     flex-direction: row;
     align-items: center;
-    width: 1192dp;
+    width: 1180dp;
     height: 64dp;
     margin: 0dp 13dp 4dp 13dp;
     padding: 0dp 32dp;
@@ -138,7 +141,7 @@ tfe_srow:focus tfe_arr, tfe_srow:hover tfe_arr { color: var(--button-focus-color
 
 tfe_sethelp {
     display: block;
-    width: 1192dp;
+    width: 1180dp;
     min-height: 64dp;
     margin: 8dp 13dp 0dp 13dp;
     padding: 0dp 32dp;
@@ -151,7 +154,7 @@ tfe_sethelp {
 
 tfe_note {
     display: block;
-    width: 1192dp;
+    width: 1180dp;
     margin: 0dp 13dp;
     padding: 0dp 32dp;
     box-sizing: border-box;
