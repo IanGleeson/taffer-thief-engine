@@ -224,6 +224,50 @@ overlay items" (FEAT_OVL_ITEMS).
   names the feature.
 - Final pass (etest -Tag fin, the engine step: the Engine tab's "256 overlay items" row on; ovmany om3: 150 items); 0 ERROR.
 
+### Overlay items keep their pictures through the pause menu (v66; 18 December 2026, still 1.6.0)
+
+Opening the pause menu (any mode pushed over the game view) runs the game view's teardown (0x433970, from the game
+mode's handler: message 2000h suspend -> teardown(1), 8000h exit -> teardown(0); 1000h enter / 4000h resume -> the
+setup 0x4336B0(resume)), which releases every overlay item's renderer entry: the texture, the item's only copy of its
+picture (a GPU render target with no CPU copy), goes, and the item comes back empty, in the plain game too (q runs above).
+Investigation (subagent, static, both builds; key points re-checked): nothing else between suspend and resume touches
+the texture table, the overlay renderer or its entries; the rest of the teardown is HUD pictures, cursor and input; no
+device rebuild on a resolution change or alt-tab (only the swap chain); an exit while suspended (load, restart, quit from
+the pause menu) skips the teardown.
+Fix: the teardown's item loop (RVA_OVL_TEARDOWN) on a suspend (esi = 1) keeps each item's entry, marked hidden as v64
+does, and notes the items; the exit stays the game's. The setup (RVA_GAME_SETUP, HookDetour over its first 8 bytes) on a
+resume forgets the list; on a fresh enter it releases the noted items still hidden (the game view was left from the
+menu), as the teardown would have. Needs v64 (and so v47). Engine tab row "Overlay items through menus" (FEAT_OVL_MENU).
+- Offline (scratchpad mx/mk_test.c, both builds): the cave decoded (suspend: OvlKeepAll and on; exit: the game's loop),
+  the count and the moved slot table read from the loop's own instructions, the setup hooked.
+- In the game (test mod tfovqn: the quirks items without a redraw of their own; ovqk.ps1): mk1/mk2 (Vulkan) and mk4
+  (D3D11): hidden during the menu, all seven back after it (with F, made inside DrawHUD, and C at its once-set 60x60),
+  five more pauses the same; Tg qload (load from the pause menu): mk2 with our packs (their sweep had destroyed the kept
+  items: nothing to release), mk3 without them ("7 item(s) kept through a menu released"); 0 ERROR, no crash.
+- Video changes while paused (vidrun.ps1, vd2: a page extension on sim_goals runs one step per pause through kex.execute:
+  windowed, then borderless at 1920x1080, then 3840x2160, each with v_displayrestart; the renderer logged a framebuffer
+  rebuild for the last two): after each resume all seven items as they were, C at full size; no crash; kexengine.cfg
+  put back afterwards.
+- Mission end from play (winrun.ps1, wm1: the test mod runs Debug.Command("win_mission") after a pause): the game mode's
+  exit (the game's own loop), the debrief shown, no crash, 0 ERROR.
+- Co-op (coop_run v66c, menu, two copies, this dxgi.dll in place of co-op's for the run): both on 1.6.0 with v64 and v66,
+  in the mission together, 0 ERROR.
+- A pause during co-op (scratchpad coop_pause.ps1 = coop_run with a pausetest step and the test script staged in res\
+  for both copies; cp1): the client's pause menu, then the host's: on the pausing copy the items hidden during its menu
+  and all seven back after it; the other copy kept showing them throughout; both engine logs "7 item(s) kept through a
+  menu", 0 ERROR in both co-op and engine logs.
+- Not tested: a script destroying an item while the menu is up (Destroy releases a kept entry like any live one).
+- Review (subagent; both builds, the cave's registers and stack, the setup hook's callout, every user of the renderer, the
+  game-mode handler's suspend/resume logic): correct, no nested suspend possible, notes can't overflow. Fixed: the
+  renderer's release clears only +0x30/+0x31 and its create reuses a freed entry as it is, and an item a script makes
+  gets its entry at create (outside the pass, so OvlFresh doesn't cover it): after a load from the menu a remade item
+  in the same slot, entry and picture address could pass the setup's checks and be released. The renderer's release
+  (vtable slot +0x20) is now wrapped (HookSlot, OvlRelease): a release also clears the mark, so no entry is ever reused
+  marked; v66 installs only with the wrapper in. Re-run: kp_test (the wrapper over the game's own release on a fake
+  renderer: released, mark cleared), mk_test, bm/hw/dd tests, both builds 0 failed; q5, mk6 (load from the menu without
+  our packs: the 7 kept items released, the reloaded mod's new items drawn with their pictures), mk7 (with them), ovmany
+  kp6, etest mk8; 0 ERROR.
+
 ### Uncompressed 32-bit .dds textures (v65; 18 December 2026, still 1.6.0)
 
 From the Thief-Research wiki (its engine-bugs page): the texture loader's uncompressed 32-bit branch (ResDdsReadImage, no

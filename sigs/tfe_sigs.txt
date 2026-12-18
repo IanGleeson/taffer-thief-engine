@@ -19,6 +19,8 @@ RVA_OVL_CREATE             0x045068C  exe  # v60 engine: overlay item create - m
 RVA_OVL_GETBITMAP          0x045008B  exe  # v62 engine: in overlay GetBitmap - lea r15,[slots]; mov edi,[count]; the known-name search; cmp edi,80h (the 128-slot bitmap table)
 RVA_OVL_PASS               0x0451B37  exe  # v64 engine: the overlay item pass's body (after the DrawTOverlay handlers): mov edx,[rbx+4]; cmp [rbx],ebp; je <not drawn> ...
 RVA_OVL_RPASS              0x0339A7B  exe  # v64 engine: the overlay renderer's draw loop: cmp byte [rsi+rbp+30h],0 (entry in use); je <next>
+RVA_OVL_TEARDOWN           0x0432779  exe  # v66 engine: the game view's teardown, its overlay item loop: mov eax,[count] / mov edi,ebp / test eax,eax / jle / lea rbx,[slots+4] (esi = suspend)
+RVA_GAME_SETUP             0x04323F0  exe  # v66 engine: the game view's setup (ecx = resume): push rbx / push rsi / push rdi / sub rsp,50h
 RVA_DDS32_SWAP             0x09CC66F  exe  # v65 engine: ResDdsReadImage's 32-bit branch: test r12b,r12b / je / mov rcx,rbx / call swapRB (rbx already moved on, add rbx,50h 75 bytes before)
 RVA_HW2D_TARGET            0x0345EB0  exe  # v61 engine: darkHW2DLocal vt+0x130, picks the texture 2D draws go to (ids +0x18, count +0xE24, at most 10h a frame)
 RVA_HW2D_FLUSH_CALL        0x015FDDB  exe  # v61 engine: the frame drawing the textures: mov rax,[rcx]; mov rdx,[context]; call [rax+118h]

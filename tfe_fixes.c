@@ -13,7 +13,7 @@
 // v46 (16 December 2026): split out of dxgi_proxy.c, the code moved as it was.
 
 // v52: which features went in (the settings page's Engine tab lists them)
-enum { FEAT_PICTURES = 1, FEAT_OVERLAY = 2, FEAT_ICONS = 4, FEAT_LISTS = 8, FEAT_MENU = 16, FEAT_LUA = 32, FEAT_EXT = 64, FEAT_LUA_ADDRS = 128, FEAT_OVL_ITEMS = 256, FEAT_OVL_FRAME = 512, FEAT_OVL_BITMAPS = 1024, FEAT_OVL_KEEP = 2048, FEAT_DDS32 = 4096 };   // v65: FEAT_DDS32   // v64: FEAT_OVL_KEEP   // v62: FEAT_OVL_BITMAPS   // v61: FEAT_OVL_FRAME   // v60: FEAT_OVL_ITEMS   // v56: FEAT_LUA (was the Kex command)
+enum { FEAT_PICTURES = 1, FEAT_OVERLAY = 2, FEAT_ICONS = 4, FEAT_LISTS = 8, FEAT_MENU = 16, FEAT_LUA = 32, FEAT_EXT = 64, FEAT_LUA_ADDRS = 128, FEAT_OVL_ITEMS = 256, FEAT_OVL_FRAME = 512, FEAT_OVL_BITMAPS = 1024, FEAT_OVL_KEEP = 2048, FEAT_DDS32 = 4096, FEAT_OVL_MENU = 8192 };   // v66: FEAT_OVL_MENU   // v65: FEAT_DDS32   // v64: FEAT_OVL_KEEP   // v62: FEAT_OVL_BITMAPS   // v61: FEAT_OVL_FRAME   // v60: FEAT_OVL_ITEMS   // v56: FEAT_LUA (was the Kex command)
 static volatile long g_tfeFeat;
 
 // Test runs only (TFCOOP_LOGSPLIT, set by coop_run.ps1): two copies on one PC share Saved Games\...\kexengine.log, and
@@ -380,6 +380,18 @@ static void OvlFresh(void)   // item pass, a new entry next: a free one the rend
     unsigned char *v = *(unsigned char **)(g_ovlRend + 0x10);
     for (unsigned i = 0; i < n; i++) if (!v[(size_t)i * 0x38 + 0x30]) v[(size_t)i * 0x38 + OVL_HIDDEN] = 0;
 }
+// The renderer's release (vt+0x20) clears the word at +0x30 only, and its create reuses a freed entry as it is: wrapped, a
+// release also clears the mark, so a reused entry never starts out hidden whoever makes it (review of v66: an item a
+// script makes gets its entry at create, not through the pass).
+static int (*volatile g_ovlRelNext)(void *, unsigned);
+static int g_ovlRelHooked;
+static int OvlRelease(void *r, unsigned h)
+{
+    unsigned char *e = (r == g_ovlRend) ? OvlEntry(h) : NULL;
+    int rc = g_ovlRelNext(r, h);
+    if (e) e[OVL_HIDDEN] = 0;
+    return rc;
+}
 static int OvlHide(unsigned h)   // item pass, not drawn: 1 = kept, hidden; 0 = the entry is gone (the handle goes, as the game does)
 {
     unsigned char *e = OvlEntry(h);
@@ -404,6 +416,7 @@ static void InstallOverlayKeep(unsigned char *img)   // DllMain: no game threads
     if (!vt || memcmp(vt[0x60 / 8], OVL_ALIVE_BYTES, sizeof OVL_ALIVE_BYTES)) { Log("ERROR overlay: the overlay renderer isn't the one read - items left out of a frame lose their pictures"); return; }
     if (!(g_tfeFeat & FEAT_OVERLAY)) { Log("overlay: the destroy fix is off, so items left out of a frame lose their pictures as before"); return; }
     g_ovlRend = rend;
+    g_ovlRelHooked = HookSlot(&vt[0x20 / 8], (void *)OvlRelease, (void *volatile *)&g_ovlRelNext, "overlay (kept items: the renderer's release)");
     unsigned char *next = p0 + OVL_PASS_NEXT, *fresh = p0 + OVL_PASS_NEW, *unset = p0 + OVL_PASS_UNSET;
     unsigned char *skip = rp + 11 + *(int *)(rp + 7), *drawIt = rp + 11;
     // the renderer's draw loop first: a marked entry is skipped (nothing is marked until the item pass is changed)
@@ -455,6 +468,85 @@ static void InstallOverlayKeep(unsigned char *img)   // DllMain: no game threads
     }
     Log("overlay: items left out of a frame keep their pictures (renderer %p)", g_ovlRend);
     InterlockedOr(&g_tfeFeat, FEAT_OVL_KEEP);
+}
+
+// --- overlay items keep their pictures through the pause menu (v66) ---------------------------------------------------
+// When a mode is pushed over the game view (the pause menu and its pages), the game's teardown (0x433970, from the game
+// mode's handler with "suspend" = message 2000h) releases every overlay item's renderer entry along with the HUD's own
+// pictures and input state; each item's texture, its only copy of the picture, goes with it, and the item comes back
+// empty. Nothing else between the menu opening and closing touches the texture table, the overlay renderer or its
+// entries (RE 18 December 2026; no device rebuild either: a resolution change or alt-tab only rebuilds the swap chain).
+// Fix: on a suspend, the teardown's item loop (RVA_OVL_TEARDOWN) keeps each item's entry, marked hidden as an item left
+// out of a frame is (v64), and the items are noted; drawn again after the menu, they show as they were. The exit (mission
+// end, load, quit) stays the game's own. An exit that comes while the game view is suspended (loading or quitting from
+// the pause menu) skips the teardown, so the game view's setup (RVA_GAME_SETUP) on a fresh enter releases the noted items
+// still hidden there; on a resume it just forgets them.
+#define OVL_KEPT_MAX 1024
+static const unsigned char OVL_TD_BYTES[] = { 0x8B, 0x05 };                                   // mov eax, [count]
+static const unsigned char OVL_TD_TAIL[] = { 0x8B, 0xFD, 0x85, 0xC0, 0x7E };                 // mov edi,ebp / test eax,eax / jle <after>
+static const unsigned char OVL_SETUP_BYTES[] = { 0x40, 0x53, 0x56, 0x57, 0x48, 0x83, 0xEC, 0x50 };   // push rbx / push rsi / push rdi / sub rsp,50h
+static unsigned char *g_ovlSlots; static unsigned *g_ovlCount;   // the item table (+4 = handle, +0x10 = picture) and its count
+static struct { unsigned char *slot; unsigned h; void *pic; } g_ovlKept[OVL_KEPT_MAX];
+static int g_ovlKeptN;
+static volatile long g_ovlKeptLogged;
+static void OvlKeepAll(void)   // the teardown's item loop on a suspend (the game's thread)
+{
+    unsigned n = *g_ovlCount; int kept = 0;
+    for (unsigned i = 0; i < n; i++) {
+        unsigned char *s = g_ovlSlots + (size_t)i * 0x48;
+        unsigned h = *(unsigned *)(s + 4);
+        void *pic = *(void **)(s + 0x10);
+        if (!pic || h == 0xFFFFFFFFu) continue;
+        if (OvlHide(h)) {
+            if (g_ovlKeptN < OVL_KEPT_MAX) { g_ovlKept[g_ovlKeptN].slot = s; g_ovlKept[g_ovlKeptN].h = h; g_ovlKept[g_ovlKeptN].pic = pic; g_ovlKeptN++; }
+            kept++;
+        } else *(unsigned *)(s + 4) = 0xFFFFFFFFu;   // the entry was gone: as the game does
+    }
+    if (kept && !InterlockedExchange(&g_ovlKeptLogged, 1)) Log("overlay: %d item(s) kept through a menu (first time this session)", kept);
+}
+static void OvlGameSetup(int resume)   // the game view's setup: resume = back from a menu; else a fresh enter
+{
+    if (g_verbose) Log("overlay: the game view's setup (%s), %d item(s) noted", resume ? "back from a menu" : "a fresh enter", g_ovlKeptN);
+    if (!resume) {
+        int freed = 0;
+        for (int i = 0; i < g_ovlKeptN; i++) {
+            unsigned char *s = g_ovlKept[i].slot, *e;
+            if (*(unsigned *)(s + 4) != g_ovlKept[i].h || *(void **)(s + 0x10) != g_ovlKept[i].pic) continue;   // destroyed or remade since
+            if (!(e = OvlEntry(g_ovlKept[i].h)) || !e[OVL_HIDDEN]) continue;                                     // drawn since: its own again
+            ((int (*)(void *, unsigned))(*(void ***)g_ovlRend)[0x20 / 8])(g_ovlRend, g_ovlKept[i].h);           // release, as the teardown would have
+            *(unsigned *)(s + 4) = 0xFFFFFFFFu;
+            freed++;
+        }
+        if (freed) Log("overlay: %d item(s) kept through a menu released (the game view was left from the menu)", freed);
+    }
+    g_ovlKeptN = 0;
+}
+static void InstallOverlayMenuKeep(unsigned char *img)   // DllMain: after the item table move (v60) and v64
+{
+    if (!(g_tfeFeat & FEAT_OVL_KEEP) || !g_ovlRend || !g_ovlRelHooked) { Log("overlay: items keep their pictures through menus only with the frame fix (v64) and its release wrapper - off"); return; }
+    if (!RVA_OVL_TEARDOWN || !RVA_GAME_SETUP) { Log("overlay: the menu teardown isn't where expected - items lose their pictures in menus"); return; }
+    unsigned char *td = img + RVA_OVL_TEARDOWN, *st = img + RVA_GAME_SETUP;
+    if (memcmp(td, OVL_TD_BYTES, sizeof OVL_TD_BYTES) || memcmp(td + 6, OVL_TD_TAIL, sizeof OVL_TD_TAIL) || td[12] != 0x48 || td[13] != 0x8D || td[14] != 0x1D
+        || memcmp(st, OVL_SETUP_BYTES, sizeof OVL_SETUP_BYTES))
+        { Log("ERROR overlay: the menu teardown's bytes differ - items lose their pictures in menus"); return; }
+    g_ovlCount = (unsigned *)(td + 6 + *(int *)(td + 2));
+    g_ovlSlots = td + 19 + *(int *)(td + 15) - 4;   // lea rbx, [slots + 4] (already pointing at the moved table)
+    unsigned char *after = td + 12 + (signed char)td[11], *loop = td + 12;
+    // the setup first: on its own it only forgets an empty list
+    if (!HookDetour(st, OVL_SETUP_BYTES, sizeof OVL_SETUP_BYTES, (void *)OvlGameSetup, 0, 0, "overlay (menus: the game view's setup)")) return;
+    unsigned char *t = CaveOpen(td, 48), *p = t;
+    if (!t) return;
+    *p++ = 0x85; *p++ = 0xF6;                                                       // test esi, esi (1 = suspend)
+    *p++ = 0x74; *p++ = 0x11;                                                       // jz <the game's loop> (over the next 17 bytes)
+    *p++ = 0x48; *p++ = 0xB8; *(void **)p = (void *)OvlKeepAll; p += 8;            // mov rax, OvlKeepAll
+    *p++ = 0xFF; *p++ = 0xD0;                                                       // call rax (the teardown's frame: aligned, home space)
+    *p++ = 0xE9; *(int *)p = (int)(after - (p + 4)); p += 4;                        // jmp <after the loop>
+    memcpy(p, OVL_TD_TAIL, 4); p += 4;                                              // mov edi,ebp / test eax,eax
+    *p++ = 0x0F; *p++ = 0x8E; *(int *)p = (int)(after - (p + 4)); p += 4;          // jle <after the loop>
+    *p++ = 0xE9; *(int *)p = (int)(loop - (p + 4)); p += 4;                         // jmp <the loop>
+    CaveClose(t, p);
+    if (WriteJump(td + 6, t, 6, "overlay (menus: the teardown's item loop)"))
+        { Log("overlay: items keep their pictures through the pause menu"); InterlockedOr(&g_tfeFeat, FEAT_OVL_MENU); }
 }
 
 // --- uncompressed 32-bit .dds textures (v65) --------------------------------------------------------------------------
@@ -1835,12 +1927,12 @@ static int SettingsStateText(char *body, size_t bn)
         "return { version = \"%s\", file = %s, chain = %s,\n"
         "  shopSort = %d, shopSortBy = \"%s\", shopRows = \"%s\", shopOrder = %s, shopBoxes = %d, shopRibbon = %d, shopItems = %s,\n"
         "  unsaved = %s, plugins = { %s }, families = { %s },\n"
-        "  feat = { pictures = %s, overlay = %s, icons = %s, lists = %s, menu = %s, lua = %s, ext = %s, items = %s, frame = %s, bitmaps = %s, keep = %s, dds = %s } }\n",
+        "  feat = { pictures = %s, overlay = %s, icons = %s, lists = %s, menu = %s, lua = %s, ext = %s, items = %s, frame = %s, bitmaps = %s, keep = %s, dds = %s, menukeep = %s } }\n",
         TFE_VERSION, fileQ, chainQ, EngineSettingInt("shopSort", 1) ? 1 : 0, g_ssByPrice ? "price" : "campaign", rows, ord, g_stBoxes ? 1 : 0, g_stRibbon ? 1 : 0, itemsQ,
         g_tsUnsaved ? "true" : "false", plug, fams,
         (f & FEAT_PICTURES) ? "true" : "false", (f & FEAT_OVERLAY) ? "true" : "false", (f & FEAT_ICONS) ? "true" : "false",
         (f & FEAT_LISTS) ? "true" : "false", (f & FEAT_MENU) ? "true" : "false", (f & FEAT_LUA) ? "true" : "false",
-        (f & FEAT_EXT) ? "true" : "false", (f & FEAT_OVL_ITEMS) ? "true" : "false", (f & FEAT_OVL_FRAME) ? "true" : "false", (f & FEAT_OVL_BITMAPS) ? "true" : "false", (f & FEAT_OVL_KEEP) ? "true" : "false", (f & FEAT_DDS32) ? "true" : "false");
+        (f & FEAT_EXT) ? "true" : "false", (f & FEAT_OVL_ITEMS) ? "true" : "false", (f & FEAT_OVL_FRAME) ? "true" : "false", (f & FEAT_OVL_BITMAPS) ? "true" : "false", (f & FEAT_OVL_KEEP) ? "true" : "false", (f & FEAT_DDS32) ? "true" : "false", (f & FEAT_OVL_MENU) ? "true" : "false");
     return n > 0;
 }
 // --- Settings the mods and plugins declare (v59): the settings page's Mods tab ---------------------------------------------
@@ -2492,6 +2584,7 @@ static void EngineFeatures(void)
     InstallOverlayBitmaps(img);      // v62
     InstallOverlayKeep(img);         // v64
     InstallDds32Fix(img);            // v65
+    InstallOverlayMenuKeep(img);     // v66 (after v60 and v64)
     InstallShopIconFix(img);         // v48
     InstallShopSort(img);            // v49
     InstallMenuFiles(img);           // v50

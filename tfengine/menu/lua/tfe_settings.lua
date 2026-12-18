@@ -46,6 +46,7 @@ local HELP = {
     overlay = "Removing one script overlay item (a mod's HUD icon) no longer blanks or swaps another's picture. Off: this game version moved the code it needs.",
     items = "Mods' scripts can show up to 256 overlay items (HUD icons, menus drawn in the game) at once, instead of the game's 64. Off: this game version reads the item table in a way the engine doesn't know.",
     dds = "Uncompressed 32-bit .dds textures (some texture packs and Thief II material use them) load with their own colours; the game swapped red and blue in them and could crash. Off: this game version moved the code it needs.",
+    menukeep = "Overlay items (mods' HUD icons) keep their pictures when the pause menu opens and closes; the game emptied them all. Off: this game version moved the code it needs.",
     keep = "An overlay item a script leaves out for a frame or more keeps its picture and size, and shows again as it was when drawn again. The game lost both. Off: this game version moved the code it needs.",
     bitmaps = "Mods' scripts can load up to 1024 different overlay pictures (DarkOverlay.GetBitmap) in a session, instead of the game's 128. Off: this game version reads the bitmap table in a way the engine doesn't know.",
     chain = "Another mod that is also a dxgi.dll (ReShade, Luma, a mouse fix) works beside this one when it is renamed dxgi_chain.dll (or dxgi_reshade.dll) in the game folder, or named by dxgiChain in tfengine.txt: the game's graphics calls go on to it. Windows: no other one is set up.",
@@ -254,6 +255,7 @@ function tfe.render()
             .. row("frame", "Overlay pictures past 15", on(f.frame), false)
             .. row("bitmaps", "1024 overlay bitmaps", on(f.bitmaps), false)
             .. row("keep", "Overlay items keep pictures", on(f.keep), false)
+            .. row("menukeep", "Overlay items through menus", on(f.menukeep), false)
             .. row("dds", "32-bit .dds textures", on(f.dds), false)
             .. row("icons", "Shop icons after a scroll", on(f.icons), false)
             .. row("lists", "Shop lists", on(f.lists), false)

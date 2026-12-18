@@ -183,6 +183,7 @@ static const char *EngineSigFeature(const char *name)
         { "RVA_OVL_CREATE", "256 overlay items" },
         { "RVA_OVL_GETBITMAP", "1024 overlay bitmaps" },
         { "RVA_DDS32_SWAP", "the 32-bit .dds fix" },
+        { "RVA_OVL_TEARDOWN", "overlay items through menus" }, { "RVA_GAME_SETUP", "overlay items through menus" },
         { "RVA_OVL_PASS", "overlay items keep their pictures" }, { "RVA_OVL_RPASS", "overlay items keep their pictures" },
         { "RVA_HW2D_TARGET", "overlay pictures past 15 a frame" },
         { "RVA_HW2D_FLUSH_CALL", "overlay pictures past 15 a frame" },
