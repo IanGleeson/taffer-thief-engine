@@ -47,6 +47,7 @@ enum {
     TFE_SIG_RVA_2D_QUADS,
     TFE_SIG_RVA_HW2D_ITEM_CALL,
     TFE_SIG_RVA_OVL_COMPOSITE,
+    TFE_SIG_RVA_MAP_CLAMP,
     TFE_SIG_COUNT
 };
 
@@ -96,6 +97,7 @@ static const SigDef g_tfeSigDefs[TFE_SIG_COUNT] = {
     { "RVA_2D_QUADS", 0, 0, 0, "48 89 4C 24 08 53 48 83 EC 50 8B 05 ?? ?? ?? ?? 48 8B DA 85 C0 0F 84 ?? ?? ?? ?? 8B 0D ?? ?? ?? ?? 3B C8 74 0B 2B C1 83 F8 03", 0, 0, 0, 0, 0, 0, 0x119BC0u, 0, 0x119BC0u },
     { "RVA_HW2D_ITEM_CALL", 0, 0, 0, "E8 ?? ?? ?? ?? 49 8B 06 49 8B CE FF 50 58 FF C7", 0, 0, 0, 0, 0, 0, 0x347356u, 0, 0x347356u },
     { "RVA_OVL_COMPOSITE", 0, 0, 0, "48 8B C4 53 41 57 48 81 EC 98 00 00 00 80 79 29 00", 0, 0, 0, 0, 0, 0, 0x33AAB0u, 0, 0x33AAB0u },
+    { "RVA_MAP_CLAMP", 0, 0, 0, "8B 0D ?? ?? ?? ?? 8B 05 ?? ?? ?? ?? 3B C8 7C 0F", 0, 0, 0, 0, 0, 0, 0x2B6490u, 0, 0x2B6490u },
 };
 
 static unsigned g_tfeSigRva[TFE_SIG_COUNT];
@@ -139,3 +141,4 @@ static unsigned g_tfeSigRva[TFE_SIG_COUNT];
 #define RVA_2D_QUADS (g_tfeSigRva[TFE_SIG_RVA_2D_QUADS])
 #define RVA_HW2D_ITEM_CALL (g_tfeSigRva[TFE_SIG_RVA_HW2D_ITEM_CALL])
 #define RVA_OVL_COMPOSITE (g_tfeSigRva[TFE_SIG_RVA_OVL_COMPOSITE])
+#define RVA_MAP_CLAMP (g_tfeSigRva[TFE_SIG_RVA_MAP_CLAMP])

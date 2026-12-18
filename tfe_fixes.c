@@ -12,7 +12,7 @@
 // v46 (16 December 2026): split out of dxgi_proxy.c, the code moved as it was.
 
 // v52: which features went in (the settings page's Engine tab lists them)
-enum { FEAT_PICTURES = 1, FEAT_OVERLAY = 2, FEAT_ICONS = 4, FEAT_LISTS = 8, FEAT_MENU = 16, FEAT_LUA = 32, FEAT_EXT = 64, FEAT_LUA_ADDRS = 128, FEAT_OVL_ITEMS = 256, FEAT_OVL_FRAME = 512, FEAT_OVL_BITMAPS = 1024, FEAT_OVL_KEEP = 2048, FEAT_DDS32 = 4096, FEAT_OVL_MENU = 8192, FEAT_OVL_HANDLERS = 16384, FEAT_OVL_ALPHA = 32768 };   // v69: FEAT_OVL_ALPHA   // v68: FEAT_OVL_HANDLERS   // v66: FEAT_OVL_MENU   // v65: FEAT_DDS32   // v64: FEAT_OVL_KEEP   // v62: FEAT_OVL_BITMAPS   // v61: FEAT_OVL_FRAME   // v60: FEAT_OVL_ITEMS   // v56: FEAT_LUA (was the Kex command)
+enum { FEAT_PICTURES = 1, FEAT_OVERLAY = 2, FEAT_ICONS = 4, FEAT_LISTS = 8, FEAT_MENU = 16, FEAT_LUA = 32, FEAT_EXT = 64, FEAT_LUA_ADDRS = 128, FEAT_OVL_ITEMS = 256, FEAT_OVL_FRAME = 512, FEAT_OVL_BITMAPS = 1024, FEAT_OVL_KEEP = 2048, FEAT_DDS32 = 4096, FEAT_OVL_MENU = 8192, FEAT_OVL_HANDLERS = 16384, FEAT_OVL_ALPHA = 32768, FEAT_MAP_PAGES = 65536 };   // v70: FEAT_MAP_PAGES   // v69: FEAT_OVL_ALPHA   // v68: FEAT_OVL_HANDLERS   // v66: FEAT_OVL_MENU   // v65: FEAT_DDS32   // v64: FEAT_OVL_KEEP   // v62: FEAT_OVL_BITMAPS   // v61: FEAT_OVL_FRAME   // v60: FEAT_OVL_ITEMS   // v56: FEAT_LUA (was the Kex command)
 static volatile long g_tfeFeat;
 
 // Test runs only (TFCOOP_LOGSPLIT, set by coop_run.ps1): two copies on one PC share Saved Games\...\kexengine.log, and
@@ -886,6 +886,54 @@ static void InstallOverlayAlpha(unsigned char *img)   // DllMain: no game thread
     if (!HookWrap(comp, OVA_COMP_BYTES, sizeof OVA_COMP_BYTES, (void *)OvaComposite, &g_ovaCompNext, "overlay (soft edges: the screen draw)")) return;
     if (HookWrap(fill, OVA_FILL_BYTES, 10, (void *)OvaFill, &g_ovaFillNext, "overlay (soft edges: fills)"))
         { Log("overlay: overlay items keep their pictures' soft edges (premultiplied)"); InterlockedOr(&g_tfeFeat, FEAT_OVL_ALPHA); }
+}
+
+// --- map pages in any order (v70, 1.8.0) -------------------------------------------------------------------------------
+// The map (pause menu and briefing) shows the pages from MAP_MIN_PAGE to MAP_MAX_PAGE: the menus' Lua turns the pages
+// (gscript.cycle_map) and thief.map_set_page takes any number, but the map's redraw (0x2B57B0, every refresh) reads the two
+// quest values and clamps the current page into them (RVA_MAP_CLAMP) before it loads the page's picture. So a page could
+// only be added or hidden at either end of the run. tfengine.kpf's map pages (menu/ext/sim_map.lua, pre_map.lua) list the
+// pages in the order mods give with mission quest values tfe_map_order_<page> (and hide some with tfe_map_hide_<page>);
+// here the clamp leaves a page alone that a mod listed and didn't hide, and clamps the rest as before.
+static int *g_mapPage;   // the map's current page; its range just before it: [-2] first, [-1] last
+static int MapListed(int page)   // a mod listed this page (tfe_map_order_<page>) and didn't hide it (tfe_map_hide_<page>)
+{
+    void **q = QuestIface();
+    if (!q) return 0;
+    char n[48];
+    _snprintf_s(n, sizeof n, _TRUNCATE, "tfe_map_order_%d", page);
+    int r = QuestExists(q, n);
+    if (r) { _snprintf_s(n, sizeof n, _TRUNCATE, "tfe_map_hide_%d", page); r = !(QuestExists(q, n) && QuestGet(q, n)); }
+    QuestRelease(q);
+    return r;
+}
+static void MapClamp(int *page)   // in place of the redraw's clamp
+{
+    int lo = page[-2], hi = page[-1], p = *page;
+    if (p >= lo && p <= hi) return;
+    __try { if (p >= 0 && p < 256 && MapListed(p)) return; } __except (EXCEPTION_EXECUTE_HANDLER) { }
+    *page = p < lo ? lo : hi;
+}
+static const char MAP_CLAMP_PAT[] = "8B 0D ?? ?? ?? ?? 8B 05 ?? ?? ?? ?? 3B C8 7C 0F 39 0D ?? ?? ?? ?? 0F 4C 0D ?? ?? ?? ?? 8B C1 89 05 ?? ?? ?? ?? E8";
+static void InstallMapPages(unsigned char *img)   // DllMain: no game threads yet
+{
+    if (!RVA_MAP_CLAMP || !RVA_SERVICE_MGR || !RVA_IID_QUESTDATA) { Log("map: the map's page code isn't where expected - map pages stay in the game's order"); return; }
+    unsigned char *s = img + RVA_MAP_CLAMP;
+    SigPat p;
+    if (!SigParse(MAP_CLAMP_PAT, &p) || !SigMatch(s, &p)) { Log("ERROR map: the map's page code differs - map pages stay in the game's order"); return; }
+    int *cur = (int *)OvhRip(s, 2, 6), *lo = (int *)OvhRip(s + 6, 2, 6), *hi = (int *)OvhRip(s + 0x10, 2, 6);
+    if ((int *)OvhRip(s + 0x16, 3, 7) != hi || (int *)OvhRip(s + 0x1F, 2, 6) != cur || lo + 2 != cur || hi + 1 != cur)
+        { Log("ERROR map: the map's page and range aren't laid out as expected - map pages stay in the game's order"); return; }
+    g_mapPage = cur;
+    unsigned char *back = s + 0x25, *t = CaveOpen(s, 40), *q = t;   // back: the redraw's next call
+    if (!t) return;
+    *q++ = 0x48; *q++ = 0xB9; *(void **)q = (void *)cur; q += 8;                    // mov rcx, &page
+    *q++ = 0x48; *q++ = 0xB8; *(void **)q = (void *)MapClamp; q += 8;               // mov rax, MapClamp
+    *q++ = 0xFF; *q++ = 0xD0;                                                       // call rax (the body's frame: aligned, home space)
+    *q++ = 0xE9; *(int *)q = (int)(back - (q + 4)); q += 4;                         // jmp back
+    CaveClose(t, q);
+    if (WriteJump(s, t, 6, "map (pages in any order)"))
+        { Log("map: pages a mod lists (tfe_map_order_<page>) show outside the game's first-to-last run"); InterlockedOr(&g_tfeFeat, FEAT_MAP_PAGES); }
 }
 
 // --- uncompressed 32-bit .dds textures (v65) --------------------------------------------------------------------------
@@ -2374,12 +2422,12 @@ static int SettingsStateText(char *body, size_t bn)
     int n = _snprintf_s(body, bn, _TRUNCATE,
         "return { version = \"%s\", file = %s, chain = %s,\n"
         "  unsaved = %s, plugins = { %s },\n"
-        "  feat = { pictures = %s, overlay = %s, icons = %s, lists = %s, menu = %s, lua = %s, ext = %s, items = %s, frame = %s, bitmaps = %s, keep = %s, dds = %s, menukeep = %s, handlers = %s, alpha = %s } }\n",
+        "  feat = { pictures = %s, overlay = %s, icons = %s, lists = %s, menu = %s, lua = %s, ext = %s, items = %s, frame = %s, bitmaps = %s, keep = %s, dds = %s, menukeep = %s, handlers = %s, alpha = %s, mappages = %s } }\n",
         TFE_VERSION, fileQ, chainQ,
         g_tsUnsaved ? "true" : "false", plug,
         (f & FEAT_PICTURES) ? "true" : "false", (f & FEAT_OVERLAY) ? "true" : "false", (f & FEAT_ICONS) ? "true" : "false",
         (f & FEAT_LISTS) ? "true" : "false", (f & FEAT_MENU) ? "true" : "false", (f & FEAT_LUA) ? "true" : "false",
-        (f & FEAT_EXT) ? "true" : "false", (f & FEAT_OVL_ITEMS) ? "true" : "false", (f & FEAT_OVL_FRAME) ? "true" : "false", (f & FEAT_OVL_BITMAPS) ? "true" : "false", (f & FEAT_OVL_KEEP) ? "true" : "false", (f & FEAT_DDS32) ? "true" : "false", (f & FEAT_OVL_MENU) ? "true" : "false", (f & FEAT_OVL_HANDLERS) ? "true" : "false", (f & FEAT_OVL_ALPHA) ? "true" : "false");
+        (f & FEAT_EXT) ? "true" : "false", (f & FEAT_OVL_ITEMS) ? "true" : "false", (f & FEAT_OVL_FRAME) ? "true" : "false", (f & FEAT_OVL_BITMAPS) ? "true" : "false", (f & FEAT_OVL_KEEP) ? "true" : "false", (f & FEAT_DDS32) ? "true" : "false", (f & FEAT_OVL_MENU) ? "true" : "false", (f & FEAT_OVL_HANDLERS) ? "true" : "false", (f & FEAT_OVL_ALPHA) ? "true" : "false", (f & FEAT_MAP_PAGES) ? "true" : "false");
     return n > 0;
 }
 // --- Settings the mods and plugins declare (v59): the settings page's Mods tab ---------------------------------------------
@@ -2971,6 +3019,15 @@ static int LuaDispatch(int argc, const char *const *argv, char *out, size_t on)
     if (!_stricmp(name, "engine.modsettings")) { MsLoad(); return MsStateText(out, on); }   // v59: the Mods tab
     if (!_stricmp(name, "engine.state")) return SettingsStateText(out, on);
     if (!_stricmp(name, "shop.rows")) { if (argc < 2 || !argv[1]) return 0; return ShopRowsText(argv[1], out, on); }   // v67
+    if (!_stricmp(name, "quest.get")) {   // v70 (1.8.0): a quest value (the mission's or the campaign's) as text, nil when there is none
+        if (argc < 2 || !argv[1] || !argv[1][0]) return 0;
+        void **q = QuestIface();
+        if (!q) return 0;
+        int r = 0;
+        if (QuestExists(q, argv[1])) { _snprintf_s(out, on, _TRUNCATE, "%d", QuestGet(q, argv[1])); r = 1; }
+        QuestRelease(q);
+        return r;
+    }
     if (!_stricmp(name, "engine.set")) {
         if (argc < 3 || !argv[1] || !argv[2]) { strcpy_s(out, on, "engine.set needs a key and a value"); return 1; }
         TsSet(argv[1], argv[2], out, on);
@@ -3091,6 +3148,7 @@ static void EngineFeatures(void)
     InstallOverlayMenuKeep(img);     // v66 (after v60 and v64)
     InstallOverlayHandlers(img);     // v68
     InstallOverlayAlpha(img);        // v69
+    InstallMapPages(img);            // v70
     InstallShopIconFix(img);         // v48
     InstallShopSort(img);            // v49
     InstallMenuFiles(img);           // v50

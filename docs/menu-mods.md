@@ -34,6 +34,7 @@ end)
 - The page's own Lua tables (`main`, `shop`, `gscript` ...) are already defined when your file runs, so you can also wrap one of their functions. Save the original first, call it from yours, and only wrap once.
 - When the page loads again, its handlers start afresh from the extension files, so yours aren't added twice, and a mod switched off in the meantime has none.
 - Call `tfe_ext.on` while your file runs, not later from inside a handler.
+- **Known gap:** on the pause menu's pages (`sim_goals`, `sim_map` ...) the `"show"` event isn't called: they take their `onshow` from the sim template, `sim.on_show(document)`. Use `"load"`, and to act each time such a page is shown, wrap `sim.on_show` once (mark the `sim` table, as tfengine.kpf's `menu/ext/sim_map.lua` does).
 - **Styles (1.7.0):** `menu/ext/<page>.rcss` beside it is linked into the page after the page's own stylesheets, in the same order as the scripts, so the mod listed first comes last and its rules win where two mods style the same thing. A page extension can't add a stylesheet from Lua, so this is the way to give a page your look. It works without a `.lua` too. Pictures in it need absolute paths, as everywhere in the menus: write `/mods/@self/menu/assets/x.png` and the engine puts in the name your mod is mounted under (its kpf's name, or a Steam Workshop item's number).
 
 ## 4. Asking the engine and plugins: tfe_call
@@ -46,11 +47,26 @@ The menus' Lua has one function from the engine, `tfe_call(name, ...)`, with tex
 - `tfe_call("engine.set", key, value)`: changes a mod's setting, `<mod>.<key>` (1.5.0; the engine itself has none since 1.7.0). It returns `"ok"`, or why not.
 - `tfe_call("engine.modsettings")`: Lua source of the settings mods and plugins declare (1.5.0).
 - `tfe_call("shop.rows", list)`: Lua source of one of the shop's lists, `"starting"`, `"cart"` or `"wares"` (1.7.0; [shop.md](shop.md)).
+- `tfe_call("quest.get", name)`: a quest value (the mission's or the campaign's) as text, `nil` when there is none (1.8.0). The menus' Lua has no other way to see what a mod's script has set.
 - `tfe_call("<plugin>.<name>", ...)`: a function a plugin added (docs/plugins.md), e.g. `tfe_call("hello.greet", "Garrett")`.
 
 A mod's settings, and how to put them on the settings page, are in [settings.md](settings.md).
 
 Check `type(tfe_call) == "function"` first: with an older engine, or a game version whose Lua code moved, it isn't there.
+
+## 5. Map pages in any order (1.8.0)
+
+The game's map (in the pause menu and at the briefing) shows the pages from `map_min_page` to `map_max_page`, in number order, so a page could only be added or hidden at either end of that run. With Taffer's Engine 1.8.0 and TFENGINE enabled, a mod's script lists pages anywhere with mission quest values:
+
+- `tfe_map_order_<page> = <key>`: the page is in the list, sorted by key. The pages in the game's range have key page x 100, so key 150 puts a page between pages 1 and 2, and a page outside the game's range shows too.
+- `tfe_map_hide_<page> = 1`: the page is left out, even inside the game's range.
+
+```squirrel
+// in a script, once the page is unlocked
+Quest.Set("tfe_map_order_0", 150, eQuestDataType.kQuestDataMission);   // page 0 between pages 1 and 2
+```
+
+The arrows, the gamepad triggers and the counter ("2 / 3") follow the list, and the map opens on the player's page when it is in the list (else on the first). With none of these values set, the map is the game's own. Without the engine they do nothing, so keep the game's way too when your mod has to work without it (for example lower `map_min_page` to 0 to show a page 0 first). The page itself (`intrface/miss<N>/<language>/PAGE00<n>`) is the mod's to supply, as before.
 
 ## Checking it
 

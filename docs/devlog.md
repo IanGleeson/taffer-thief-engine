@@ -224,6 +224,28 @@ overlay items" (FEAT_OVL_ITEMS).
   names the feature.
 - Final pass (etest -Tag fin, the engine step: the Engine tab's "256 overlay items" row on; ovmany om3: 150 items); 0 ERROR.
 
+### 1.8.0: map pages in any order, quest values for the menus (v70; 18 December 2026; not released)
+
+User idea: the map shows one run of pages, so a page not yet found could only be hidden at either end of it; make it
+moddable to put pages anywhere. RE (old build): the pause map (sim_map.rml) and the briefing's (pre_map.rml) turn pages in
+Lua (gscript.cycle_map: thief.map_get_page_range, wraps), thief.map_set_page (lambda 5 of kexThiefRmlModuleMap, 0x2B5DB0)
+takes any page, but the map's redraw (0x2B57B0, every thief.map_refresh) reads MAP_MIN_PAGE / MAP_MAX_PAGE and clamps the
+current page (global 0x14AD548, range 0x14AD540 / +4) before loading its picture.
+- tfe_call("quest.get", name): a quest value as text, nil when there is none (the menus' Lua had no way to read one).
+- tfengine.kpf menu/ext/sim_map.lua and pre_map.lua (the same apart from the end): pages listed by mission quest values
+  tfe_map_order_<page> = key (in-range pages key page x 100) and left out by tfe_map_hide_<page>; gscript.cycle_map wrapped
+  (once per gscript table, a mark on it), the counter's text set from the list, the opening page settled to one in the list.
+  With none of the values set, nothing changes.
+- The redraw's clamp (RVA_MAP_CLAMP) goes through a cave: a page a mod listed and didn't hide is kept, the rest clamped as
+  before. Engine tab row "Map pages in any order" (FEAT_MAP_PAGES).
+- Found on the way: an extension's "show" handler isn't called on the pause menu's pages: their onshow comes from the sim
+  template and wins over the one the engine adds to the page's body (Mission Stats uses "load"). sim_map.lua wraps
+  sim.on_show instead; documented in menu-mods.md as a known gap.
+- Offline (scratchpad ov/map_test.c, both builds): installed, the page global read from the code, cave and way back, the
+  clamp without quest values. In the game (test mod tfovm, Bafford, File 6): m1 page 0 at key 150 -> list 1 0 2, the
+  turns go 1 -> 0 -> 2 -> 1 with the counter 1/3 .. 3/3, page 0 (Maps and Notes' cellars) drawn as "2 / 3" without
+  lowering map_min_page; m2 page 0 at 50 and page 2 hidden -> 0 1; m3 nothing set -> the game's own map and counter.
+
 ### Script metaprops changed inside OnBeginScript: researched, left alone (18 December 2026, still 1.7.0)
 
 From the Thief-Research wiki ("never call Object.AddMetaProperty inside OnBeginScript", a crash at +0x966DE0; heap

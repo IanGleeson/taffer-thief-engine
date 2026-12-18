@@ -1,4 +1,4 @@
-TAFFER'S ENGINE  1.7.0
+TAFFER'S ENGINE  1.8.0
 ======================
 
 WHAT IT DOES
@@ -16,6 +16,11 @@ WHAT IT DOES
     - After you buy or sell the last of an item, the description at the
       bottom shows the item that takes its place (the game kept showing the
       one that had gone).
+
+  The map:
+    - Mods can put map pages anywhere among a mission's pages and hide
+      others (the game shows only its first-to-last run of pages). Needs
+      the dxgi.dll from Taffer's Engine 1.8.0.
 
   Extras > Taffer's Engine, the settings page:
     Mods    - the settings mods and plugins put here, under each mod's
@@ -109,4 +114,4 @@ Problems? dxgi.dll's log is tfengine_<number>.log in
   "shop lists", "shop tags", "settings" and "plugins". A plugin may write a log of its own
   there (Taffer's Co-op: tfcoop_<number>.log).
 
-by Taffer - version 1.7.0
+by Taffer - version 1.8.0

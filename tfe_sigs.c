@@ -184,6 +184,7 @@ static const char *EngineSigFeature(const char *name)
         { "RVA_OVL_GETBITMAP", "1024 overlay bitmaps" },
         { "RVA_DDS32_SWAP", "the 32-bit .dds fix" },
         { "RVA_OVLSRV_PTR", "safe overlay handler removal" },
+        { "RVA_MAP_CLAMP", "map pages in any order" },
         { "RVA_2D_QUADS", "soft edges in overlay items" }, { "RVA_HW2D_ITEM_CALL", "soft edges in overlay items" }, { "RVA_OVL_COMPOSITE", "soft edges in overlay items" },
         { "RVA_OVL_TEARDOWN", "overlay items through menus" }, { "RVA_GAME_SETUP", "overlay items through menus" },
         { "RVA_OVL_PASS", "overlay items keep their pictures" }, { "RVA_OVL_RPASS", "overlay items keep their pictures" },

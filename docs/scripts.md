@@ -18,6 +18,10 @@ The game calls the handlers' `DrawHUD`, `DrawTOverlay`, `HandleKey` and the rest
 - Without the engine: call `DarkOverlay.RemoveHandler` only at the top level of the script (when it loads), and switch a handler off with a flag it checks instead. Keep a reference to every handler you add, in a global or a table, for as long as it is added.
 - With Taffer's Engine 1.7.0 (v68) or later: removing or letting go of a handler at any time is safe. A change made during a walk is held until the walk ends; the removed handler isn't called again, not even later in the same walk, and one removed and added back in the same call stays.
 
+## Map pages
+
+Without the engine, the map shows the pages from `map_min_page` to `map_max_page` only, so a new page goes before the first or after the last (lowering or raising one of them when it unlocks). With Taffer's Engine 1.8.0, `tfe_map_order_<page>` and `tfe_map_hide_<page>` (mission quest values) put a page anywhere in the list and hide others: see [menu-mods.md](menu-mods.md), "Map pages in any order". Do it both ways (the game's range and the engine's value), so the page shows with and without the engine.
+
 ## Overlay items with soft edges
 
 Without the engine, an overlay item made from a picture with partly transparent pixels (`CreateTOverlayItemFromBitmap`, or `DrawBitmap` and `DrawString` between `BeginTOverlayUpdate` and `EndTOverlayUpdate`) loses them: pixels at half alpha come out faint and darkened, the faintest vanish, and an item made with an opaque background turns see-through there. `DrawBitmap` in `DrawHUD` draws such pictures right.
