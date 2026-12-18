@@ -16,6 +16,7 @@ RVA_ZIP_LOAD               0x049CC40  exe
 RVA_RML_LOADTEX            0x05B0B20  exe
 RVA_OVL_DESTROY_ZERO       0x0450DAE  exe  # v47 engine: overlay Destroy (cDarkOverlayScrSrv slot 14) - mov [rdi+rsi+40h],rax, the last store of the slot zero-fill
 RVA_OVL_CREATE             0x045068C  exe  # v60 engine: overlay item create - mov ebx,[count]; ...; cmp ebx,40h; jge <table full> (the 64-slot table)
+RVA_OVL_GETBITMAP          0x045008B  exe  # v62 engine: in overlay GetBitmap - lea r15,[slots]; mov edi,[count]; the known-name search; cmp edi,80h (the 128-slot bitmap table)
 RVA_HW2D_TARGET            0x0345EB0  exe  # v61 engine: darkHW2DLocal vt+0x130, picks the texture 2D draws go to (ids +0x18, count +0xE24, at most 10h a frame)
 RVA_HW2D_FLUSH_CALL        0x015FDDB  exe  # v61 engine: the frame drawing the textures: mov rax,[rcx]; mov rdx,[context]; call [rax+118h]
 RVA_HW2D_RESET             0x03457F0  exe  # v61 engine: darkHW2DLocal vt+0x120, empties the 16 batches (the frame's end, a frame not drawn, the display reopened)

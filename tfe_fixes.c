@@ -2,7 +2,7 @@
 // Each one checks the addresses it needs (one not found switches that feature off, logged):
 //  - the Mods page's pictures of mods in the mods folder (EngineFeatures: always);
 //  - the overlay destroy fix (v47, EngineFeatures: always): destroying one script overlay item no longer blanks another;
-//  - 256 overlay items (v60) and pictures past 15 a frame (v61, always): scripts' overlay items, more of them, all drawn;
+//  - 256 overlay items (v60), pictures past 15 a frame (v61), 1024 overlay bitmaps (v62; always): scripts' overlay items;
 //  - the shop icon fix (v48, EngineFeatures: always): rows scrolled in with the mouse wheel get their item pictures;
 //  - the shop sort (v49, EngineFeatures; setting shopSort): the shop's lists sorted by type;
 //  - menu files from every mod (v50 tfengine.kpf's, v55 every enabled mod's, EngineFeatures): menu/ files are read from the
@@ -13,7 +13,7 @@
 // v46 (16 December 2026): split out of dxgi_proxy.c, the code moved as it was.
 
 // v52: which features went in (the settings page's Engine tab lists them)
-enum { FEAT_PICTURES = 1, FEAT_OVERLAY = 2, FEAT_ICONS = 4, FEAT_LISTS = 8, FEAT_MENU = 16, FEAT_LUA = 32, FEAT_EXT = 64, FEAT_LUA_ADDRS = 128, FEAT_OVL_ITEMS = 256, FEAT_OVL_FRAME = 512 };   // v61: FEAT_OVL_FRAME   // v60: FEAT_OVL_ITEMS   // v56: FEAT_LUA (was the Kex command)
+enum { FEAT_PICTURES = 1, FEAT_OVERLAY = 2, FEAT_ICONS = 4, FEAT_LISTS = 8, FEAT_MENU = 16, FEAT_LUA = 32, FEAT_EXT = 64, FEAT_LUA_ADDRS = 128, FEAT_OVL_ITEMS = 256, FEAT_OVL_FRAME = 512, FEAT_OVL_BITMAPS = 1024 };   // v62: FEAT_OVL_BITMAPS   // v61: FEAT_OVL_FRAME   // v60: FEAT_OVL_ITEMS   // v56: FEAT_LUA (was the Kex command)
 static volatile long g_tfeFeat;
 
 // Test runs only (TFCOOP_LOGSPLIT, set by coop_run.ps1): two copies on one PC share Saved Games\...\kexengine.log, and
@@ -174,6 +174,14 @@ static int OvlImmLen(const unsigned char *modrm)   // bytes of immediate after a
     }
     return -1;
 }
+// the byte before an instruction's opcode (and its 0F) is a REX prefix with B set: the base register is r8-r15 (v62: the
+// image-relative references all use r15; without the check, bytes inside a movsx in the old build looked like one)
+static int OvlRexB(const unsigned char *modrm)
+{
+    const unsigned char *op = modrm - 1;
+    if (op[-1] == 0x0F) op--;
+    return (op[-1] & 0xF1) == 0x41;
+}
 // the references to [lo, hi) in .text (-1: more than max). A reference read in a form not listed here isn't counted, so the
 // caller's exact count refuses the change.
 static int OvlScan(unsigned char *img, unsigned lo, unsigned hi, OvlRef *out, int max)
@@ -200,13 +208,62 @@ static int OvlScan(unsigned char *img, unsigned lo, unsigned hi, OvlRef *out, in
             }
         }
         if ((unsigned)v >= lo && (unsigned)v < hi) {   // [base + disp32] with the base the image (r15)
-            if (((d[-2] & 0xC7) == 0x84 && (d[-1] & 7) == 7) || (d[-1] & 0xC7) == 0x87) {
+            if (((d[-2] & 0xC7) == 0x84 && (d[-1] & 7) == 7 && OvlRexB(d - 2)) || ((d[-1] & 0xC7) == 0x87 && OvlRexB(d - 1))) {
                 if (n >= max) return -1;
                 out[n].disp = d; out[n].rip = 0; out[n].immLen = 0; out[n].target = (unsigned)v; n++;
             }
         }
     }
     return n;
+}
+// Moving one of the game's static tables (v60 items, v62 bitmaps): every reference in .text to [slots, slots + oldSize) (found
+// by OvlScan, exactly want of them) is pointed at a new table of newSize bytes within reach of code, together with the job's extra
+// writes (an end address aimed at the new table, a cap). Every new displacement is checked to fit before anything is written;
+// a write that fails undoes the others. TblUndo takes a finished job back (a later step of the caller that failed).
+#define TBL_EXTRA 4
+typedef struct { unsigned char *at; int rip; long long off; int value; } TblExtra;   // rip: disp32 at at (instruction ends at
+                                                                                       // at + 4) aimed at table + off; else value
+typedef struct { unsigned char *at[OVL_MAXREFS + TBL_EXTRA]; int old[OVL_MAXREFS + TBL_EXTRA], nv[OVL_MAXREFS + TBL_EXTRA], n, refs; unsigned char *tbl; } TblJob;
+static int TblUndo(TblJob *j, int upto, const char *what)   // 1 = all put back (the new table is then freed)
+{
+    int ok = 1;
+    for (int i = 0; i < upto; i++) ok &= WriteCode(j->at[i], &j->old[i], 4, what);
+    if (ok && j->tbl) { VirtualFree(j->tbl, 0, MEM_RELEASE); j->tbl = NULL; }
+    return ok;
+}
+// 1 = moved (j->tbl the new table); 0 = nothing changed (logged with tag: "overlay items", "overlay bitmaps")
+static int TblMove(unsigned char *img, unsigned char *code, unsigned slots, unsigned oldSize, size_t newSize, int want,
+                   const TblExtra *ex, int nEx, TblJob *j, const char *tag, const char *kept)
+{
+    static OvlRef refs[OVL_MAXREFS];
+    if (nEx > TBL_EXTRA) return 0;
+    int n = OvlScan(img, slots, slots + oldSize, refs, OVL_MAXREFS);
+    if (n != want) { Log("ERROR %s: %d references to the table where %d were expected (this game version reads it differently) - %s", tag, n, want, kept); return 0; }
+    unsigned char *tbl = DataNear(code, newSize);
+    if (!tbl) return 0;
+    j->n = 0; j->refs = n; j->tbl = tbl;
+    for (int i = 0; i < n + nEx; i++) {
+        long long v; unsigned char *at;
+        if (i < n) {
+            unsigned char *to = tbl + (refs[i].target - slots);
+            at = refs[i].disp;
+            v = refs[i].rip ? (long long)to - (long long)(at + 4 + refs[i].immLen) : (long long)(to - img);
+        } else {
+            const TblExtra *e = &ex[i - n];
+            at = e->at;
+            v = e->rip ? (long long)(tbl + e->off) - (long long)(at + 4) : e->value;
+        }
+        if (v < -0x7FFFFFFFLL || v > 0x7FFFFFFFLL) { Log("ERROR %s: the new table (%p) is out of reach - %s", tag, tbl, kept); VirtualFree(tbl, 0, MEM_RELEASE); return 0; }
+        j->at[i] = at; j->old[i] = *(int *)at; j->nv[i] = (int)v; j->n++;
+    }
+    int done = 0;
+    while (done < j->n && WriteCode(j->at[done], &j->nv[done], 4, tag)) done++;
+    if (done < j->n) {
+        if (TblUndo(j, done, tag)) Log("ERROR %s: a write failed - undone, %s", tag, kept);
+        else Log("ERROR %s: a write failed and putting the others back failed too - this session may misbehave", tag);
+        return 0;
+    }
+    return 1;
 }
 static void InstallOverlayItems(unsigned char *img)   // DllMain: no game threads yet
 {
@@ -224,48 +281,54 @@ static void InstallOverlayItems(unsigned char *img)   // DllMain: no game thread
         if (p[0] == 0x48 && p[1] == 0x8D && p[2] == 0x05 && p[7] == 0x48 && p[8] == 0x8D && p[9] == 0x0D
             && (p + 7 - img) + *(int *)(p + 3) == (long long)slots + 0x10 && (p + 14 - img) + *(int *)(p + 10) == (long long)end + 0x10) { endLea = p + 7; break; }
     if (!slots || !endLea) { Log("ERROR overlay: the item table isn't where create should show it - 64 items kept"); return; }
-    static OvlRef refs[OVL_MAXREFS];
-    int n = OvlScan(img, slots, end, refs, OVL_MAXREFS);
-    if (n != OVL_REFS) { Log("ERROR overlay: %d references to the item table where %d were expected (this game version reads it differently) - 64 items kept", n, OVL_REFS); return; }
-    unsigned char *tbl = DataNear(c, (size_t)OVL_ITEMS * OVL_SLOT);
-    if (!tbl) return;
-    // every new displacement has to fit (RIP: from the instruction; image-relative: from the image base)
-    static int nv[OVL_MAXREFS + 1];
-    for (int i = 0; i <= n; i++) {
-        long long v;
-        if (i == n) v = (long long)(tbl + 0x10 + (size_t)OVL_ITEMS * OVL_SLOT) - (long long)(endLea + 7);
-        else {
-            unsigned char *to = tbl + (refs[i].target - slots);
-            v = refs[i].rip ? (long long)to - (long long)(refs[i].disp + 4 + refs[i].immLen) : (long long)(to - img);
-        }
-        if (v < -0x7FFFFFFFLL || v > 0x7FFFFFFFLL) { Log("ERROR overlay: the new table (%p) is out of reach - 64 items kept", tbl); VirtualFree(tbl, 0, MEM_RELEASE); return; }
-        nv[i] = (int)v;
+    TblExtra ex[1] = { { endLea + 3, 1, 0x10 + (long long)OVL_ITEMS * OVL_SLOT, 0 } };
+    static TblJob j;
+    if (!TblMove(img, c, slots, OVL_OLD * OVL_SLOT, (size_t)OVL_ITEMS * OVL_SLOT, OVL_REFS, ex, 1, &j, "overlay items", "64 items kept")) return;
+    unsigned char *cave = CaveOpen(c + 12, 32), *p = cave, *full = c + 12 + 9 + *(int *)(c + 17);
+    if (cave) {
+        *p++ = 0x81; *p++ = 0xFB; *(int *)p = OVL_ITEMS; p += 4;                       // cmp ebx, OVL_ITEMS
+        *p++ = 0x0F; *p++ = 0x8D; *(int *)p = (int)(full - (p + 4)); p += 4;          // jge <full>
+        *p++ = 0xE9; *(int *)p = (int)((c + 21) - (p + 4)); p += 4;                   // jmp back
+        CaveClose(cave, p);
     }
-    unsigned char *cave = CaveOpen(c + 12, 32);
-    if (!cave) { VirtualFree(tbl, 0, MEM_RELEASE); return; }
-    unsigned char *p = cave, *full = c + 12 + 9 + *(int *)(c + 17);
-    *p++ = 0x81; *p++ = 0xFB; *(int *)p = OVL_ITEMS; p += 4;                       // cmp ebx, OVL_ITEMS
-    *p++ = 0x0F; *p++ = 0x8D; *(int *)p = (int)(full - (p + 4)); p += 4;          // jge <full>
-    *p++ = 0xE9; *(int *)p = (int)((c + 21) - (p + 4)); p += 4;                   // jmp back
-    CaveClose(cave, p);
-    static int old[OVL_MAXREFS + 1];
-    int done = 0, ok = 1;
-    for (; done <= n && ok; done++) {
-        unsigned char *at = done == n ? endLea + 3 : refs[done].disp;
-        old[done] = *(int *)at;
-        ok = WriteCode(at, &nv[done], 4, "overlay (more items)");
-    }
-    if (ok) ok = WriteJump(c + 12, cave, 9, "overlay (more items: the cap)");
-    else done--;   // the last one wasn't written
-    if (!ok) {
-        int undone = 1;
-        for (int i = 0; i < done; i++) undone &= WriteCode(i == n ? endLea + 3 : refs[i].disp, &old[i], 4, "overlay (more items: undone)");
-        if (undone) Log("ERROR overlay: a write failed - undone, 64 items kept");
-        else Log("ERROR overlay: a write failed and putting the others back failed too - overlay items may misbehave this session");
+    if (!cave || !WriteJump(c + 12, cave, 9, "overlay (more items: the cap)")) {
+        if (TblUndo(&j, j.n, "overlay items (undone)")) Log("ERROR overlay items: the cap couldn't be changed - undone, 64 items kept");
+        else Log("ERROR overlay items: the cap couldn't be changed and putting the table back failed - overlay items may misbehave this session");
         return;
     }
-    Log("overlay: scripts can create %d overlay items (was %d): %d references moved to the new table %p", OVL_ITEMS, OVL_OLD, n + 1, tbl);
+    Log("overlay: scripts can create %d overlay items (was %d): %d references and the free-slot search moved to the new table %p", OVL_ITEMS, OVL_OLD, j.refs, j.tbl);
     InterlockedOr(&g_tfeFeat, FEAT_OVL_ITEMS);
+}
+
+// --- more overlay bitmaps: 1024 instead of 128 (v62) ----------------------------------------------------------------------
+// DarkOverlay.GetBitmap(name, folder) loads a picture into a static table of 128 slots of 0x10 bytes (the resource +0, its
+// picture +8; handle = index, the count after the last used one); the same name gives the same handle, FlushBitmap frees a
+// slot, and past 128 a new name gets -1 unless a flushed slot is free (the count goes back to 0 only when the mission's
+// database resets). Every loop over the table runs to the count; the only
+// 128 is GetBitmap's cap (cmp edi, 80h, an imm32). Like the items (v60) the table can't grow where it is, so it moves: the
+// 12 references to its slots, GetBitmap's free-slot search end and the cap.
+#define BM_SLOT 0x10
+#define BM_OLD 128
+#define BM_ITEMS 1024
+#define BM_REFS 12             // both builds (6B1C7F6F, 6B10AA78); one (lea rcx, [slots + 8], 0x451502) in code outside .pdata's function ranges
+static const unsigned char BM_SEARCH[] = {   // GetBitmap after lea r15, [slots] / mov edi, [count]: the known-handle search, the cap
+    0x85, 0xFF, 0x7E, 0x13, 0x49, 0x8B, 0xC7, 0x90, 0x48, 0x39, 0x30, 0x74, 0x35, 0xFF, 0xC3, 0x48, 0x83, 0xC0, 0x10, 0x3B, 0xDF,
+    0x7C, 0xF1, 0x81, 0xFF, 0x80, 0x00, 0x00, 0x00, 0x7C, 0x33, 0x8B, 0xFD, 0x49, 0x8B, 0xC7, 0x48, 0x8D, 0x0D };
+static void InstallOverlayBitmaps(unsigned char *img)   // DllMain: no game threads yet
+{
+    if (!RVA_OVL_GETBITMAP) { Log("overlay: GetBitmap's code isn't where expected - scripts keep 128 overlay bitmaps"); return; }
+    unsigned char *g = img + RVA_OVL_GETBITMAP;   // lea r15, [slots]
+    if (g[0] != 0x4C || g[1] != 0x8D || g[2] != 0x3D || g[7] != 0x8B || g[8] != 0x3D || memcmp(g + 13, BM_SEARCH, sizeof BM_SEARCH))
+        { Log("ERROR overlay: GetBitmap's bytes differ - 128 bitmaps kept"); return; }
+    unsigned slots = (unsigned)((g + 7 - img) + *(int *)(g + 3));
+    unsigned char *endLea = g + 13 + sizeof BM_SEARCH - 3, *cap = g + 13 + 25;   // lea rcx, [end] / the 80h of cmp edi, 80h
+    if ((endLea + 7 - img) + *(int *)(endLea + 3) != (long long)slots + BM_OLD * BM_SLOT || *(int *)cap != BM_OLD)
+        { Log("ERROR overlay: GetBitmap's table end isn't where expected - 128 bitmaps kept"); return; }
+    TblExtra ex[2] = { { endLea + 3, 1, (long long)BM_ITEMS * BM_SLOT, 0 }, { cap, 0, 0, BM_ITEMS } };
+    static TblJob j;
+    if (!TblMove(img, g, slots, BM_OLD * BM_SLOT, (size_t)BM_ITEMS * BM_SLOT, BM_REFS, ex, 2, &j, "overlay bitmaps", "128 bitmaps kept")) return;
+    Log("overlay: scripts can load %d overlay bitmaps (was %d): %d references and the free-slot search moved to the new table %p", BM_ITEMS, BM_OLD, j.refs, j.tbl);
+    InterlockedOr(&g_tfeFeat, FEAT_OVL_BITMAPS);
 }
 
 // --- overlay pictures past 15 a frame (v61) ---------------------------------------------------------------------------
@@ -1618,12 +1681,12 @@ static int SettingsStateText(char *body, size_t bn)
         "return { version = \"%s\", file = %s,\n"
         "  shopSort = %d, shopSortBy = \"%s\", shopRows = \"%s\", shopOrder = %s, shopBoxes = %d, shopRibbon = %d, shopItems = %s,\n"
         "  unsaved = %s, plugins = { %s }, families = { %s },\n"
-        "  feat = { pictures = %s, overlay = %s, icons = %s, lists = %s, menu = %s, lua = %s, ext = %s, items = %s, frame = %s } }\n",
+        "  feat = { pictures = %s, overlay = %s, icons = %s, lists = %s, menu = %s, lua = %s, ext = %s, items = %s, frame = %s, bitmaps = %s } }\n",
         TFE_VERSION, fileQ, EngineSettingInt("shopSort", 1) ? 1 : 0, g_ssByPrice ? "price" : "campaign", rows, ord, g_stBoxes ? 1 : 0, g_stRibbon ? 1 : 0, itemsQ,
         g_tsUnsaved ? "true" : "false", plug, fams,
         (f & FEAT_PICTURES) ? "true" : "false", (f & FEAT_OVERLAY) ? "true" : "false", (f & FEAT_ICONS) ? "true" : "false",
         (f & FEAT_LISTS) ? "true" : "false", (f & FEAT_MENU) ? "true" : "false", (f & FEAT_LUA) ? "true" : "false",
-        (f & FEAT_EXT) ? "true" : "false", (f & FEAT_OVL_ITEMS) ? "true" : "false", (f & FEAT_OVL_FRAME) ? "true" : "false");
+        (f & FEAT_EXT) ? "true" : "false", (f & FEAT_OVL_ITEMS) ? "true" : "false", (f & FEAT_OVL_FRAME) ? "true" : "false", (f & FEAT_OVL_BITMAPS) ? "true" : "false");
     return n > 0;
 }
 // --- Settings the mods and plugins declare (v59): the settings page's Mods tab ---------------------------------------------
@@ -2272,6 +2335,7 @@ static void EngineFeatures(void)
     InstallOverlayDestroyFix(img);   // v47
     InstallOverlayItems(img);        // v60
     InstallOverlayFrame(img);        // v61
+    InstallOverlayBitmaps(img);      // v62
     InstallShopIconFix(img);         // v48
     InstallShopSort(img);            // v49
     InstallMenuFiles(img);           // v50

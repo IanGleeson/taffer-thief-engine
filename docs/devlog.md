@@ -224,6 +224,31 @@ overlay items" (FEAT_OVL_ITEMS).
   names the feature.
 - Final pass (etest -Tag fin, the engine step: the Engine tab's "256 overlay items" row on; ovmany om3: 150 items); 0 ERROR.
 
+### 1.6.0: 1024 overlay bitmaps (v62; 18 December 2026)
+
+DarkOverlay.GetBitmap keeps the pictures it loads in a static table of 128 slots of 0x10 bytes (resource +0, picture +8;
+count 0xF723BB4, slots 0xF723BC0 in 6B1C7F6F, just before the item table; in 6B10AA78 after it, 0xF721C70); the same name
+gives the same handle, FlushBitmap frees one, past 128 a new name gets -1 for the session. Every loop over it runs to the
+count; the only 128 is GetBitmap's cap (cmp edi, 80h, an imm32). Moved like the items: InstallOverlayBitmaps reads the
+table from GetBitmap (RVA_OVL_GETBITMAP: lea r15,[slots]; mov edi,[count]; the known-name search; the cap), needs exactly
+12 references to the slots (11 in .pdata functions plus lea rcx,[slots+8] at 0x451502 in code outside .pdata's ranges,
+found by the byte scan), and moves them, GetBitmap's free-slot search end and the cap (1024). The table move is now one
+helper (TblMove / TblUndo) for both tables; the items use it too. OvlScan's image-relative form now needs a REX prefix with
+B set before the opcode (the base is r15): the old build had bytes inside a movsx at 0x5E1154 that looked like one.
+Engine tab row "1024 overlay bitmaps" (FEAT_OVL_BITMAPS).
+- Offline (scratchpad mx/bm_test.c, both builds): items 25 and bitmaps 12 references before, none to either old table
+  after, each at the same field of its new table; GetBitmap's cap 1024 and search end; the items' cap cave; hw_test still
+  0 failed.
+- In the game (test mod tfovbmp, ovbmp.ps1: 200 pictures of 16x16 in different colours loaded in one frame, then the last
+  10 shown as items): bm0 without the engine 127 loaded, 73 refused (handle 0 is the game's); bm1 with it all 200 (handles
+  up to 200), the 10 late ones drawn in their own colours; etest bm2 (Engine tab row on); 0 ERROR.
+- Review (subagent; its own raw scan of every 4-byte window decoded by capstone, both builds, other sections, data
+  pointers, the Squirrel wrappers, save/load): exactly 12 and 25 references, nothing else sized for 128 (every handle check
+  compares with the count; 4A7860, the mission reset, flushes all and zeroes it). No bugs. Taken: the new table is freed
+  when a move is undone, the log counts the references as the constants do, a guard on the extra writes, the comment on
+  running out of slots (flushed slots are reused). Not checked: a limit behind DrawBitmap with far more than 128 pictures
+  alive. Re-run: bm_test and hw_test both builds 0 failed, bm3 in the game 200 loaded, 0 ERROR.
+
 ### Overlay pictures past 15 a frame (v61; 18 December 2026, still 1.5.0)
 
 Each overlay item has its own texture, drawn into on the GPU through darkHW2DLocal (vtable 0xC8DED8 in 6B1C7F6F). The layer

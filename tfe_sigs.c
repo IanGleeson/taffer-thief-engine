@@ -181,6 +181,7 @@ static const char *EngineSigFeature(const char *name)
         { "RVA_ZIP_LOAD", "the Mods-page pictures" }, { "RVA_RML_LOADTEX", "the Mods-page pictures" },
         { "RVA_OVL_DESTROY_ZERO", "the overlay destroy fix" },
         { "RVA_OVL_CREATE", "256 overlay items" },
+        { "RVA_OVL_GETBITMAP", "1024 overlay bitmaps" },
         { "RVA_HW2D_TARGET", "overlay pictures past 15 a frame" },
         { "RVA_HW2D_FLUSH_CALL", "overlay pictures past 15 a frame" },
         { "RVA_HW2D_RESET", "overlay pictures past 15 a frame" },
