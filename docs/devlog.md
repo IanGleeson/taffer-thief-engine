@@ -456,7 +456,8 @@ the head). Engine tab row "Overlay handlers taken away safely" (FEAT_OVL_HANDLER
   confirmed. Fixed: a held removal left the node's object live, so a forward walk still reached and called a handler
   another one had just removed (the game's unlink would have skipped it): its object is now made null while held and
   put back when the removal is made or cancelled. ovh_test extended (skipped during the walk, object back after, and
-  after a cancel); not re-run in the game.
+  after a cancel). In the game, h3 (tfovh with two more steps: Q removes R, later in the same DrawTOverlay walk -> R not
+  called on that frame or after; Q removes R2 and adds it back -> R2 called on) and every earlier step passed; 0 ERROR.
 
 ### Soft edges in overlay items (v69; 18 December 2026, still 1.7.0)
 
