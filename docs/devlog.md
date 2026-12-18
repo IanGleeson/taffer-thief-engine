@@ -97,3 +97,24 @@ The game reads menu pages only from base.kpf, <game>\local (with -local) and a c
   cam_mod.ini): the review's crash case extended right, an unquoted handler left alone, scripts bottom-up, no handle left
   open; in Lua 5.4: modscript order game, second, first with second's error printed; second's extension error printed
   with its own line number; a file ending in `return true` loads; second switched off -> its handler gone.
+
+### 1.3.0: the Lua bridge, the Extras link as an extension (v56; 18 December 2026)
+
+- The menus' Lua (one lua_State, RVA_LUA_STATE_PTR) gets `tfe_call(name, ...)`: a light C function (TValue {fn, 0x16}) set
+  into the globals table (registry.array[1], checked: G+0x40 a table, array size >= 2, array[1] a table) with the game's
+  auxsetstr (0xAB54F0 old / RVA_LUA_SETSTR), lua_checkstack first; answers pushed as TStrings from luaS_new (RVA_LUA_STRNEW).
+  Text in and out. engine.version / engine.state (the settings page's state table as Lua source) / engine.set (key, value
+  -> "ok" or why); "<plugin>.<name>" via api->LuaFunction (plugin interface 2). Registered at the menus' first file and
+  again when the state pointer changes. The dispatch has its own __try (Lua's own errors pass through tfe_call untouched).
+  Found by decompiling the registrar 0x1DA160 and 0x1D9200 (old build); four new sigs, all found in the current build.
+- The settings page asks through it: state.lua and the Kex command tfe_set are gone (FEAT_CMDS -> FEAT_LUA).
+- tfengine.kpf no longer replaces main_extras.rml: menu/ext/main_extras.lua adds the link before Back on whichever Extras
+  page is loaded. (RmlUi Lua: CreateElement returns a holder with no methods; insert it first, then set its attributes.
+  The first try failed on that, and tfe_ext printed the mod, page and line.)
+- Offline: tfe_call against a real Lua 5.4.9 state (scratchpad mx/lua_test.c): the struct offsets the game's code uses
+  (top 0x10, l_G 0x18, ci 0x20, l_registry 0x40) are 5.4.9's too; engine and plugin answers, numbers / booleans / nil,
+  long strings both ways, unknown names nil, 20000 calls with GC.
+- In the game (tools/etest.ps1, the fast test: one call, tg loaded once, steps with window pictures; run r3, 15 s from
+  launch to cleanup, co-op out, hello.dll, the test kpfs): the main menu's button "v1.3.0, Hello, Garrett, modscript"
+  (engine and plugin answers through tfe_call), the Extras link from the extension, the settings page's values, the
+  ribbon off and on (tfengine.txt 1 -> 0 -> 1), the Plugins tab; 0 ERROR.

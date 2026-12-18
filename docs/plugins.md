@@ -2,7 +2,7 @@
 
 Only one `dxgi.dll` fits in the game folder. Taffer's Engine is one, so a native mod built on it doesn't ship its own: it's a plugin, a 64-bit DLL that the engine loads. Several plugins work side by side, and they can hook the same game functions as the engine and as each other. [Taffer's Co-op](https://github.com/IanGleeson/taffer-thief-coop) is one (`tfcoop.dll`).
 
-The interface is [tfe_api.h](../tfe_api.h); every function is described there. [examples/hello/hello.c](../examples/hello/hello.c) is a complete plugin: a setting, a console command for the menus and one for scripts, two events, and a hook on a function the engine hooks too.
+The interface is [tfe_api.h](../tfe_api.h); every function is described there. [examples/hello/hello.c](../examples/hello/hello.c) is a complete plugin: a setting, a console command for the menus and one for scripts, a function for the menus' Lua, two events, and a hook on a function the engine hooks too.
 
 ## The basics
 
@@ -29,6 +29,10 @@ The code functions can be called from any thread. Every write pauses the game's 
 - **Addresses:** find them by byte pattern, as the engine does. `sigs/make_sigs.py --list yours.txt --out your_sigs.h --prefix YOUR_SIG` writes a table, and `api->SigResolve(self, &table, api->exe, 0)` fills it at start-up. A game update that moves an entry gives 0 there: switch that feature off and log it. `api->EngineAddr("RVA_...")` gives you one of the engine's own entries (see `sigs/tfe_sigs.txt`).
 - **Hooks that share:** `Detour` puts a call at a function's entry, `Wrap` replaces the whole function (calling `*next` runs what was there before), and `HookSlot` replaces a function pointer such as a vtable slot. Any number of plugins can do this to the same function: the last one in runs first, and each reaches the next. Pass the function's first bytes as `orig` (whole instructions, none RIP-relative). The engine checks them before it changes anything.
 - **Raw changes:** `WriteCode`, `WriteJump`, and `CaveOpen` / `CaveClose` for code of your own near the game's. The engine refuses a raw write into bytes that another plugin, or the engine, changed, and logs who changed them. Two patches on the same instructions would break each other. If you need to change code that someone else hooks, hook it with the shared functions instead.
+
+## Answering the menus
+
+`api->LuaFunction(self, "greet", fn, user)` (interface 2, Taffer's Engine 1.3.0) adds a function the menus' Lua calls as `tfe_call("<plugin>.greet", ...)`. fn gets the arguments as text (numbers and booleans as text, nil as NULL). It writes its answer into `out` and returns 1, or returns 0 for nil. It runs on the game thread. That is how a plugin can show its state on a menu page, or take a choice from one.
 
 ## Commands, settings, logs
 

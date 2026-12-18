@@ -24,3 +24,7 @@ RVA_SQ_INHERITS_CALL       0x02EB3C8  exe  # v49 engine: in the Squirrel Object.
 RVA_RMLFILE_VT             0x0C6ED38  exe  # kexShock2RmlFileInterface vtable: +0x08 Open(this, const std::string &path) 0x1EE1A0 tries "<root minus kpf:/>/<path>" first
 OFF_KEX_HEAD               0x10040 exe @0x0140391   # 0x140180: a command appended (head when empty ...)
 OFF_KEX_TAIL               0x10048 exe @0x01403A8   # ... and tail)
+RVA_LUA_STATE_PTR          0xF74A358  exe  # v56 Lua bridge: the menus' lua_State* (one state for every page; kexRmlImpl's init sets it, 0x1D9970)
+RVA_LUA_SETSTR             0x0AB54F0  exe  # v56: Lua 5.4 auxsetstr(L, const TValue *t, const char *k): t[k] = the value on top, popped
+RVA_LUA_STRNEW             0x0AC51C0  exe  # v56: luaS_new(L, const char *s): a TString (the API's string cache)
+RVA_LUA_CHECKSTACK         0x0AB4770  exe  # v56: lua_checkstack(L, n): room for n more values (and ci->top raised), 0 = none

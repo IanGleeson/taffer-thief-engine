@@ -12,7 +12,7 @@
 // v46 (16 December 2026): split out of dxgi_proxy.c, the code moved as it was.
 
 // v52: which features went in (the settings page's Engine tab lists them)
-enum { FEAT_PICTURES = 1, FEAT_OVERLAY = 2, FEAT_ICONS = 4, FEAT_LISTS = 8, FEAT_MENU = 16, FEAT_CMDS = 32, FEAT_EXT = 64 };
+enum { FEAT_PICTURES = 1, FEAT_OVERLAY = 2, FEAT_ICONS = 4, FEAT_LISTS = 8, FEAT_MENU = 16, FEAT_LUA = 32, FEAT_EXT = 64, FEAT_LUA_ADDRS = 128 };   // v56: FEAT_LUA (was the Kex command)
 static volatile long g_tfeFeat;
 
 // Test runs only (TFCOOP_LOGSPLIT, set by coop_run.ps1): two copies on one PC share Saved Games\...\kexengine.log, and
@@ -946,11 +946,14 @@ static uintptr_t EmExtFile(void *self, const char *rest)
 }
 
 static void SettingsPageStart(void);   // v52, below
+static void *volatile g_luaL;          // v56: the Lua state tfe_call is registered in (the Lua bridge, below)
+static int LuaRegister(void);
 
 static uintptr_t EmOpenWrap(void *self, const void *str)   // game thread (RmlUi)
 {
     static int started;
-    if (!started) { started = 1; SettingsPageStart(); PluginsMenus(); }   // v52: the console exists once menus load; v54: the plugins' commands, TFE_EV_MENUS
+    if (!started) { started = 1; SettingsPageStart(); PluginsMenus(); }   // v52/v56: the Lua bridge; v54: the plugins' commands, TFE_EV_MENUS
+    else if ((g_tfeFeat & FEAT_LUA_ADDRS) && g_luaL != *(void *volatile *)(g_exe + RVA_LUA_STATE_PTR)) LuaRegister();   // v56: a new Lua state (cheap test)
     const char *p = NULL; size_t n = 0;
     __try {
         n = *(const size_t *)((const char *)str + 0x10);
@@ -1004,9 +1007,6 @@ static uintptr_t EmOpenWrap(void *self, const void *str)   // game thread (RmlUi
 static void InstallMenuFiles(unsigned char *img)   // DllMain: no game threads yet
 {
     if (!RVA_RMLFILE_VT) { Log("menu files: the RmlUi file interface wasn't found - the mods' menu pages are off"); return; }
-    if (g_gameDir[0]) {   // v52 (review): an older run's values must not stand in for this one's (the page reads this file)
-        char st[MAX_PATH]; _snprintf_s(st, sizeof st, _TRUNCATE, "%s\\tfengine\\state.lua", g_gameDir); DeleteFileA(st);
-    }
     // v54: shared slots (HookSlot): a plugin's hook on Open (Taffer's Co-op's) goes in later and calls this one next
     if (!HookSlot((void **)(img + RVA_RMLFILE_VT + 8), (void *)EmOpenWrap, (void *volatile *)&g_emNext, "menu files (RmlUi Open)")) return;
     Log("menu files: menu/ files are read from the enabled mods first");
@@ -1018,11 +1018,11 @@ static void InstallMenuFiles(unsigned char *img)   // DllMain: no game threads y
     } else g_emCloseNext = NULL;
 }
 
-// --- The settings page (v52) ------------------------------------------------------------------------------------------
-// tfengine.kpf's menu/tfe_settings.rml (Extras > Taffer's Engine): the page's Lua has no file functions but dofile, which
-// reads the plain file system from the game folder, so the engine keeps <game>\tfengine\state.lua up to date (the
-// settings and which features are in) and the page changes a setting through the Kex console: tfe_set key=value, which
-// writes tfengine.txt (EngineSettingPut) and applies it at once. Both start on the first menu file the hook sees.
+// --- The settings page (v52; v56: through the Lua bridge) ----------------------------------------------------------------
+// tfengine.kpf's menu/tfe_settings.rml (Extras > Taffer's Engine). v52 kept <game>\tfengine\state.lua for the page (its Lua
+// has no file functions but dofile) and took changes as the Kex command tfe_set; v56: the page asks the engine directly,
+// tfe_call("engine.state") (Lua source of the state table) and tfe_call("engine.set", key, value), which writes tfengine.txt
+// (EngineSettingPut) and applies it at once.
 static const struct { const char *key; int *flag; } TS_FLAGS[] = {
     { "shopSort", &g_ssOn }, { "shopBoxes", &g_stBoxes }, { "shopRibbon", &g_stRibbon },
 };
@@ -1038,13 +1038,10 @@ static void TsLuaStr(char *out, size_t n, const char *s)   // a Lua string liter
     }
     out[o++] = '"'; out[o] = 0;
 }
-static void SettingsStateWrite(void)
+// the state table's Lua source: "return { version = ..., feat = { ... }, plugins = { ... } }". 1 = written.
+static int SettingsStateText(char *body, size_t bn)
 {
-    if (!g_gameDir[0]) return;
-    char dir[MAX_PATH], path[MAX_PATH], order[128], ord[160], items[1100], itemsQ[1200], file[MAX_PATH], fileQ[2 * MAX_PATH];
-    _snprintf_s(dir, sizeof dir, _TRUNCATE, "%s\\tfengine", g_gameDir);
-    CreateDirectoryA(dir, NULL);
-    _snprintf_s(path, sizeof path, _TRUNCATE, "%s\\state.lua", dir);
+    char order[128], ord[160], items[1100], itemsQ[1200], file[MAX_PATH], fileQ[2 * MAX_PATH];
     SsOrderText(order, sizeof order); TsLuaStr(ord, sizeof ord, order);
     EngineSetting("shopItems", items, sizeof items, ""); TsLuaStr(itemsQ, sizeof itemsQ, items);
     if (SaveDir()[0]) _snprintf_s(file, sizeof file, _TRUNCATE, "%s\\tfengine.txt", SaveDir());
@@ -1060,47 +1057,37 @@ static void SettingsStateWrite(void)
         if (k < 0) { plug[po] = 0; break; }   // (review) _TRUNCATE leaves a cut entry: drop it
         po += (size_t)k;
     }
-    char body[PLUGIN_MAX * 260 + 4096];
-    int n = _snprintf_s(body, sizeof body, _TRUNCATE,
-        "-- written by Taffer's Engine (dxgi.dll) for its settings page; the settings themselves are in tfengine.txt\r\n"
-        "tfengine = { version = \"%s\", file = %s,\r\n"
-        "  shopSort = %d, shopOrder = %s, shopBoxes = %d, shopRibbon = %d, shopItems = %s,\r\n"
-        "  unsaved = %s, plugins = { %s },\r\n"
-        "  feat = { pictures = %s, overlay = %s, icons = %s, lists = %s, menu = %s, cmds = %s, ext = %s } }\r\n",
+    int n = _snprintf_s(body, bn, _TRUNCATE,
+        "return { version = \"%s\", file = %s,\n"
+        "  shopSort = %d, shopOrder = %s, shopBoxes = %d, shopRibbon = %d, shopItems = %s,\n"
+        "  unsaved = %s, plugins = { %s },\n"
+        "  feat = { pictures = %s, overlay = %s, icons = %s, lists = %s, menu = %s, lua = %s, ext = %s } }\n",
         TFE_VERSION, fileQ, EngineSettingInt("shopSort", 1) ? 1 : 0, ord, g_stBoxes ? 1 : 0, g_stRibbon ? 1 : 0, itemsQ,
         g_tsUnsaved ? "true" : "false", plug,
         (f & FEAT_PICTURES) ? "true" : "false", (f & FEAT_OVERLAY) ? "true" : "false", (f & FEAT_ICONS) ? "true" : "false",
-        (f & FEAT_LISTS) ? "true" : "false", (f & FEAT_MENU) ? "true" : "false", (f & FEAT_CMDS) ? "true" : "false",
+        (f & FEAT_LISTS) ? "true" : "false", (f & FEAT_MENU) ? "true" : "false", (f & FEAT_LUA) ? "true" : "false",
         (f & FEAT_EXT) ? "true" : "false");
-    if (n < 0) return;
-    HANDLE h = CreateFileA(path, GENERIC_WRITE, FILE_SHARE_READ, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
-    if (h == INVALID_HANDLE_VALUE) { Log("settings page: ERROR %s can't be written (%lu)", path, GetLastError()); return; }
-    DWORD w = 0;
-    if (!WriteFile(h, body, (DWORD)n, &w, NULL) || w != (DWORD)n) Log("settings page: ERROR %s not written whole", path);
-    CloseHandle(h);
+    return n > 0;
 }
-// tfe_set key=value (the settings page). Known keys only; the value checked; written, applied, the state file again.
-static void TsSet(const char *arg)
+// engine.set: a known key, the value checked, written and applied. msg: "ok", or why not.
+static void TsSet(const char *key, const char *v0, char *msg, size_t mn)
 {
-    char key[32] = "", val[200] = "";
-    const char *eq = strchr(arg, '=');
-    if (!eq || eq == arg || (size_t)(eq - arg) >= sizeof key) { Log("settings page: tfe_set \"%s\" - not key=value", arg); return; }
-    memcpy(key, arg, (size_t)(eq - arg)); key[eq - arg] = 0;
-    const char *v0 = eq + 1; while (*v0 == ' ') v0++;
-    if (strlen(v0) >= sizeof val) { Log("settings page: tfe_set %s - the value is too long", key); return; }
+    char val[200];
+    while (*v0 == ' ') v0++;
+    if (strlen(v0) >= sizeof val) { _snprintf_s(msg, mn, _TRUNCATE, "%s: the value is too long", key); return; }
     strcpy_s(val, sizeof val, v0);
     for (char *e = val + strlen(val); e > val && (e[-1] == ' ' || e[-1] == '\r' || e[-1] == '\n'); ) *--e = 0;
     for (int i = 0; i < (int)(sizeof TS_FLAGS / sizeof TS_FLAGS[0]); i++) {
         if (_stricmp(key, TS_FLAGS[i].key) != 0) continue;
         int on = !_stricmp(val, "1") || !_stricmp(val, "on") || !_stricmp(val, "yes") || !_stricmp(val, "true");
         if (!on && _stricmp(val, "0") && _stricmp(val, "off") && _stricmp(val, "no") && _stricmp(val, "false")) {
-            Log("settings page: %s=%s - not on or off", key, val); return;
+            _snprintf_s(msg, mn, _TRUNCATE, "%s: \"%s\" is not on or off", key, val); return;
         }
         int ok = EngineSettingPut(TS_FLAGS[i].key, on ? "1" : "0");
         g_tsUnsaved = !ok;
         *TS_FLAGS[i].flag = on && (TS_FLAGS[i].flag != &g_ssOn || g_ssOrig);   // the sort needs the wrapper in
         Log("settings page: %s %s%s", TS_FLAGS[i].key, on ? "on" : "off", ok ? "" : " (ERROR tfengine.txt not written)");
-        SettingsStateWrite();
+        strcpy_s(msg, mn, "ok");
         return;
     }
     if (!_stricmp(key, "shopOrder")) {
@@ -1108,26 +1095,159 @@ static void TsSet(const char *arg)
         for (char *ctx = NULL, *tok = strtok_s(chk, ", ", &ctx); tok; tok = strtok_s(NULL, ", ", &ctx)) {
             int known = 0;
             for (int f = 0; f < SS_FAMILIES; f++) if (!_stricmp(tok, SS_FAMILY_NAME[f])) known = 1;
-            if (!known) { Log("settings page: shopOrder - unknown type \"%s\"", tok); return; }
+            if (!known) { _snprintf_s(msg, mn, _TRUNCATE, "shopOrder: \"%s\" is not a type", tok); return; }
         }
         SsSetOrder(val);
         char order[128]; SsOrderText(order, sizeof order);
         int ok = EngineSettingPut("shopOrder", order);
         g_tsUnsaved = !ok;
         Log("settings page: shopOrder %s%s", order, ok ? "" : " (ERROR tfengine.txt not written)");
-        SettingsStateWrite();
+        strcpy_s(msg, mn, "ok");
         return;
     }
-    Log("settings page: tfe_set - unknown setting \"%s\"", key);
+    _snprintf_s(msg, mn, _TRUNCATE, "\"%s\" is not a setting", key);
 }
-static void __cdecl KexTfeSet(void) { char a[256]; KexArgs(a, sizeof a); TsSet(a); }
-static KexCmd g_tfeCmds[] = { { "tfe_set", NULL, KexTfeSet, NULL } };
+
+// --- The Lua bridge (v56) --------------------------------------------------------------------------------------------------
+// The menus' Lua (one lua_State for every page, RVA_LUA_STATE_PTR; Lua 5.4, linked in, its C API inlined into the game)
+// gets one global function from the engine, tfe_call(name, ...): text in, text out (numbers and booleans arrive as text, nil
+// as NULL; nil comes back when there is no answer). "engine.*" is the engine's own (version, state, set); "<plugin>.<name>"
+// is a plugin's (api->LuaFunction). The function is a light C function (a TValue {pointer, tag 0x16}, as the game's own
+// registrar 0x1D9200 pushes its handlers) set into the globals table with the game's auxsetstr (RVA_LUA_SETSTR) - the
+// globals table being registry.array[1] (G+0x40, lua_getglobal's getGtable). Arguments are read off the stack (L+0x10 top,
+// L+0x20 ci, ci->func first; 16-byte values: 8 the value, +8 the tag: 0x03 integer, 0x13 float, 0x44/0x54 short/long
+// string (TString: +0x0B short length, +0x10 long length, +0x18 the text), 0x01/0x11 false/true); the answer is pushed as
+// a TString from luaS_new (RVA_LUA_STRNEW). Registered at the menus' first file and again whenever the state pointer changes.
+typedef void (*LuaSetStrFn)(void *L, const void *t, const char *k);
+typedef void *(*LuaStrNewFn)(void *L, const char *s);
+typedef int (*LuaCheckStackFn)(void *L, int n);
+#define LUA_TOP(L) (*(unsigned char **)((unsigned char *)(L) + 0x10))
+#define LUA_GSTATE(L) (*(unsigned char **)((unsigned char *)(L) + 0x18))
+#define LUA_CI(L) (*(unsigned char **)((unsigned char *)(L) + 0x20))
+static volatile long g_luaWarned;
+#define LUA_FNS 128
+static struct { TfePlugin *p; char name[64]; TfeLuaFn fn; void *user; } g_luaFn[LUA_FNS];
+static int g_luaFns;
+static SRWLOCK g_luaLock = SRWLOCK_INIT;
+
+static const unsigned char *LuaGlobals(void *L)   // &globals (a TValue), checked against the layout above; NULL when not as expected
+{
+    const unsigned char *g = LUA_GSTATE(L);
+    if (!g || g[0x40 + 8] != 0x45) return NULL;                       // l_registry: a table
+    const unsigned char *reg = *(const unsigned char *const *)(g + 0x40);
+    if (!reg || *(const unsigned *)(reg + 0x0C) < 2) return NULL;    // its array has LUA_RIDX_GLOBALS (2)
+    const unsigned char *arr = *(const unsigned char *const *)(reg + 0x10);
+    if (!arr || arr[0x10 + 8] != 0x45) return NULL;                   // array[1]: the globals table
+    return arr + 0x10;
+}
+// the engine's and plugins' answers (no Lua here: a fault is caught without touching Lua's own error handling)
+static int LuaDispatch(int argc, const char *const *argv, char *out, size_t on)
+{
+    const char *name = argv[0];
+    out[0] = 0;
+    if (!_stricmp(name, "engine.version")) { strcpy_s(out, on, TFE_VERSION); return 1; }
+    if (!_stricmp(name, "engine.state")) return SettingsStateText(out, on);
+    if (!_stricmp(name, "engine.set")) {
+        if (argc < 3 || !argv[1] || !argv[2]) { strcpy_s(out, on, "engine.set needs a key and a value"); return 1; }
+        TsSet(argv[1], argv[2], out, on);
+        return 1;
+    }
+    const char *dot = strchr(name, '.');
+    if (!dot) return 0;
+    TfeLuaFn fn = NULL; void *user = NULL; TfePlugin *p = NULL;
+    AcquireSRWLockShared(&g_luaLock);
+    for (int i = 0; i < g_luaFns && !fn; i++)
+        if (strlen(g_luaFn[i].p->name) == (size_t)(dot - name) && _strnicmp(g_luaFn[i].p->name, name, (size_t)(dot - name)) == 0
+            && _stricmp(g_luaFn[i].name, dot + 1) == 0) { fn = g_luaFn[i].fn; user = g_luaFn[i].user; p = g_luaFn[i].p; }
+    ReleaseSRWLockShared(&g_luaLock);
+    if (!fn) return 0;
+    TfePlugin *prev = t_plugin;
+    t_plugin = p;
+    int r = fn(argc - 1, argv + 1, out, on, user);
+    t_plugin = prev;
+    out[on - 1] = 0;
+    return r == 1;
+}
+static int LuaDispatchSafe(int argc, const char *const *argv, char *out, size_t on)
+{
+    int r = 0;
+    __try { r = LuaDispatch(argc, argv, out, on); }
+    __except (EXCEPTION_EXECUTE_HANDLER) { r = 0; Log("ERROR Lua bridge: tfe_call(\"%s\") faulted", argv[0]); }
+    return r;
+}
+// tfe_call(name, ...) - the light C function. No __try here: Lua's own errors (a memory error in luaS_new) must pass through.
+#define LUA_ARGS 16
+static int __cdecl LuaTfeCall(void *L)
+{
+    static char out[65536], num[LUA_ARGS][40];   // the game thread only
+    const char *argv[LUA_ARGS];
+    int argc = 0;
+    unsigned char *a = *(unsigned char **)LUA_CI(L) + 16, *top = LUA_TOP(L);
+    for (; a < top && argc < LUA_ARGS; a += 16, argc++) {
+        unsigned char tt = a[8];
+        const unsigned char *v = *(const unsigned char *const *)a;
+        if ((tt & 0x0F) == 4) argv[argc] = (const char *)v + 0x18;
+        else if (tt == 0x03) { _snprintf_s(num[argc], sizeof num[0], _TRUNCATE, "%lld", *(const long long *)a); argv[argc] = num[argc]; }
+        else if (tt == 0x13) { _snprintf_s(num[argc], sizeof num[0], _TRUNCATE, "%.17g", *(const double *)a); argv[argc] = num[argc]; }
+        else if (tt == 0x01) argv[argc] = "false";
+        else if (tt == 0x11) argv[argc] = "true";
+        else argv[argc] = NULL;
+    }
+    int r = argc >= 1 && argv[0] ? LuaDispatchSafe(argc, argv, out, sizeof out) : 0;
+    unsigned char *t = LUA_TOP(L);
+    if (r) {
+        void *ts = ((LuaStrNewFn)(g_exe + RVA_LUA_STRNEW))(L, out);
+        t = LUA_TOP(L);
+        *(void **)t = ts; t[8] = (unsigned char)(((unsigned char *)ts)[8] | 0x40);
+    } else t[8] = 0;   // nil
+    LUA_TOP(L) = t + 16;
+    return 1;
+}
+// tfe_call into the menus' Lua state (game thread). 1 = in (or in already).
+static int LuaRegister(void)
+{
+    if (!(g_tfeFeat & FEAT_LUA_ADDRS)) return 0;
+    void *L = *(void *volatile *)(g_exe + RVA_LUA_STATE_PTR);
+    if (!L) return 0;
+    if (L == g_luaL) return 1;
+    const unsigned char *gt = NULL;
+    __try { gt = LuaGlobals(L); } __except (EXCEPTION_EXECUTE_HANDLER) { gt = NULL; }
+    if (!gt) { if (!InterlockedExchange(&g_luaWarned, 1)) Log("ERROR Lua bridge: the menus' Lua state isn't laid out as expected - tfe_call left out"); return 0; }
+    if (!((LuaCheckStackFn)(g_exe + RVA_LUA_CHECKSTACK))(L, 2)) return 0;
+    unsigned char *t = LUA_TOP(L);
+    *(void **)t = (void *)LuaTfeCall; t[8] = 0x16;   // a light C function
+    LUA_TOP(L) = t + 16;
+    ((LuaSetStrFn)(g_exe + RVA_LUA_SETSTR))(L, gt, "tfe_call");   // globals.tfe_call = it (popped)
+    int again = g_luaL != NULL;
+    g_luaL = L;
+    InterlockedOr(&g_tfeFeat, FEAT_LUA);
+    Log("Lua bridge: tfe_call is in the menus' Lua%s", again ? " (a new state)" : "");
+    return 1;
+}
+// api->LuaFunction (tfe_plugins.c)
+static int LuaFunctionAdd(TfePlugin *p, const char *name, TfeLuaFn fn, void *user)
+{
+    if (!p || !fn || !name || !EmNameOk(name) || strlen(name) >= sizeof g_luaFn[0].name || strchr(name, '.')) return 0;
+    int ok = 0;
+    AcquireSRWLockExclusive(&g_luaLock);
+    int i = 0;
+    for (; i < g_luaFns; i++) if (g_luaFn[i].p == p && !_stricmp(g_luaFn[i].name, name)) break;
+    if (i < LUA_FNS) {
+        g_luaFn[i].p = p; strcpy_s(g_luaFn[i].name, sizeof g_luaFn[i].name, name); g_luaFn[i].fn = fn; g_luaFn[i].user = user;
+        if (i == g_luaFns) g_luaFns++;
+        ok = 1;
+    }
+    ReleaseSRWLockExclusive(&g_luaLock);
+    return ok;
+}
 static void SettingsPageStart(void)   // game thread: the menu hook's first file
 {
-    if (!RVA_KEX_CONSOLE_FN || !OFF_KEX_HEAD || !OFF_KEX_TAIL || !RVA_KEX_ARGS_PTR) Log("settings page: the Kex console wasn't found - the page can't change settings");
-    else if (CoreAddKexCmds(g_tfeCmds, (int)(sizeof g_tfeCmds / sizeof g_tfeCmds[0]))) { InterlockedOr(&g_tfeFeat, FEAT_CMDS); Log("settings page: tfe_set added to the Kex console"); }
-    else Log("settings page: ERROR the Kex console isn't reachable - the page can't change settings");
-    SettingsStateWrite();
+    if (!LuaRegister()) Log("settings page: the Lua bridge isn't in - the page can't show or change the settings");
+}
+static void InstallLuaBridge(void)   // DllMain: the addresses (the state exists only once the menus start)
+{
+    if (!RVA_LUA_STATE_PTR || !RVA_LUA_SETSTR || !RVA_LUA_STRNEW || !RVA_LUA_CHECKSTACK) { Log("Lua bridge: the menus' Lua code isn't where expected - tfe_call (the settings page, plugins' menu functions) off"); return; }
+    InterlockedOr(&g_tfeFeat, FEAT_LUA_ADDRS);
 }
 
 // DllMain: the engine's features, before any plugin (a plugin hooking the same place goes in after them). No game threads yet.
@@ -1142,4 +1262,5 @@ static void EngineFeatures(void)
     InstallShopIconFix(img);         // v48
     InstallShopSort(img);            // v49
     InstallMenuFiles(img);           // v50
+    InstallLuaBridge();              // v56
 }

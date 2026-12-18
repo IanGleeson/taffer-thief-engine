@@ -7,9 +7,11 @@
 //  - a Kex console command (type "hello some words" in the ~ console, or kex.execute("hello ...") from a menu page);
 //  - a Dark console command for scripts (Debug.Command("hello_dark", "text") in Squirrel);
 //  - events: the menus coming up, and each shop list as it is built;
+//  - a function for the menus' Lua: tfe_call("hello.greet", "Garrett") returns "Hello, Garrett" (interface 2);
 //  - a shared hook: the shop's list builder, which the engine wraps already (shop sort). Both wrappers run: this one
 //    first (it went in last), then the engine's, then the game's.
 //
+// It needs Taffer's Engine 1.3.0 or later (plugin interface 2).
 // Build (x64 Native Tools / vcvars64), from this folder:
 //   cl /nologo /O2 /W4 /LD /I..\.. hello.c /Fe:hello.dll /link /NOLOGO
 // Install: <game>\tfengine\plugins\hello.dll. Its lines are in Saved Games\Nightdive Studios\Thief Remastered\
@@ -36,6 +38,14 @@ static void HelloDark(const char *arg)
 }
 static TfeKexCmd kexCmds[] = { { "hello", NULL, HelloKex, NULL } };
 static TfeDarkCmd darkCmds[] = { { "hello_dark", 5, 0, (void *)HelloDark, "hello_dark <text>: writes the text to the log", 0xFFFFFFFFull } };
+
+// --- a function for the menus' Lua: tfe_call("hello.greet", name) ---
+static int Greet(int argc, const char *const *argv, char *out, size_t outSize, void *user)
+{
+    (void)user;
+    _snprintf_s(out, outSize, _TRUNCATE, "%s, %s", greeting, argc > 0 && argv[0] ? argv[0] : "taffer");
+    return 1;
+}
 
 // --- events ---
 static void OnMenus(int event, void *data, void *user)
@@ -70,6 +80,7 @@ TFE_PLUGIN_EXPORT int TfePluginLoad(const TfeApi *a, TfePlugin *self)
     api->AddDarkCmds(me, darkCmds, 1);
     api->On(me, TFE_EV_MENUS, OnMenus, NULL);
     api->On(me, TFE_EV_SHOP_LIST, OnShopList, NULL);
+    api->LuaFunction(me, "greet", Greet, NULL);
     unsigned rva = api->EngineAddr("RVA_FN_LOADOUT_LIST");
     if (rva && api->Wrap(me, api->exe + rva, BUILD_BYTES, sizeof BUILD_BYTES, (void *)BuildWrap, (void *volatile *)&buildNext, "hello (shop list builder)"))
         LOG("the shop's list builder is wrapped");

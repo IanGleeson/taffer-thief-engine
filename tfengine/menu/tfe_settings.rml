@@ -1,6 +1,6 @@
 <rml>
     <!-- Taffer's Engine: settings (Extras > Taffer's Engine). The Options frame, one row per setting; tfe_settings.lua
-         reads the values from <game>\tfengine\state.lua (written by dxgi.dll) and changes them with tfe_set. -->
+         asks dxgi.dll for the values and changes them through the Lua bridge (tfe_call). -->
     <head>
         <link type="text/template" href="tpl_menu.rml" />
         <link type="text/rcss" href="rcss/main.rcss" />

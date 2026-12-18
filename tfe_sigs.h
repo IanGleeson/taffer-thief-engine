@@ -29,6 +29,10 @@ enum {
     TFE_SIG_RVA_RMLFILE_VT,
     TFE_SIG_OFF_KEX_HEAD,
     TFE_SIG_OFF_KEX_TAIL,
+    TFE_SIG_RVA_LUA_STATE_PTR,
+    TFE_SIG_RVA_LUA_SETSTR,
+    TFE_SIG_RVA_LUA_STRNEW,
+    TFE_SIG_RVA_LUA_CHECKSTACK,
     TFE_SIG_COUNT
 };
 
@@ -60,6 +64,10 @@ static const SigDef g_tfeSigDefs[TFE_SIG_COUNT] = {
     { "RVA_RMLFILE_VT", 0, 1, 0, "48 8D 05 ?? ?? ?? ?? 48 89 06 EB 03 49 8B F7 48 89 75 BF", 3, 7, 0, 0, 0, 0, 0x5AF82Cu, 0, 0xC70DE8u },
     { "OFF_KEX_HEAD", 0, 3, 0, "48 89 98 ?? ?? ?? ?? 48 8B 88 48 00 01 00 48 85 C9", 3, 4, 0, 0, 0, 0, 0x1406C1u, 0, 0x10040u },
     { "OFF_KEX_TAIL", 0, 3, 0, "48 89 98 ?? ?? ?? ?? EB 66 48 8D 05 ?? ?? ?? ??", 3, 4, 0, 0, 0, 0, 0x1406D8u, 0, 0x10048u },
+    { "RVA_LUA_STATE_PTR", 0, 1, 0, "48 8B 1D ?? ?? ?? ?? 48 8B 43 20 4C 8B 73 10 4C 2B 30", 3, 7, 0, "48 89 1D ?? ?? ?? ?? 48 83 C4 20 5B E9 ?? ?? ?? ?? 48 8B C8", 3, 7, 0x1DA4AEu, 0xAE454Eu, 0xF74D4A0u },
+    { "RVA_LUA_SETSTR", 0, 0, 0, "48 89 5C 24 08 48 89 6C 24 18 48 89 74 24 20 57 48 83 EC 30 48 8B F2", 0, 0, 0, 0, 0, 0, 0xAB6960u, 0, 0xAB6960u },
+    { "RVA_LUA_STRNEW", 0, 0, 0, "48 89 5C 24 08 57 48 83 EC 20 4C 8B D2 B8 B3 CF 21 35", 0, 0, 0, 0, 0, 0, 0xAC6630u, 0, 0xAC6630u },
+    { "RVA_LUA_CHECKSTACK", 0, 0, 0, "48 89 5C 24 08 48 89 74 24 10 57 48 83 EC 20 4C 8B 41 10", 0, 0, 0, 0, 0, 0, 0xAB5BE0u, 0, 0xAB5BE0u },
 };
 
 static unsigned g_tfeSigRva[TFE_SIG_COUNT];
@@ -85,3 +93,7 @@ static unsigned g_tfeSigRva[TFE_SIG_COUNT];
 #define RVA_RMLFILE_VT (g_tfeSigRva[TFE_SIG_RVA_RMLFILE_VT])
 #define OFF_KEX_HEAD (g_tfeSigRva[TFE_SIG_OFF_KEX_HEAD])
 #define OFF_KEX_TAIL (g_tfeSigRva[TFE_SIG_OFF_KEX_TAIL])
+#define RVA_LUA_STATE_PTR (g_tfeSigRva[TFE_SIG_RVA_LUA_STATE_PTR])
+#define RVA_LUA_SETSTR (g_tfeSigRva[TFE_SIG_RVA_LUA_SETSTR])
+#define RVA_LUA_STRNEW (g_tfeSigRva[TFE_SIG_RVA_LUA_STRNEW])
+#define RVA_LUA_CHECKSTACK (g_tfeSigRva[TFE_SIG_RVA_LUA_CHECKSTACK])

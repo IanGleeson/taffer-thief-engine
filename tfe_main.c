@@ -1,4 +1,4 @@
-// tfe_main.c: Taffer's Engine, the dxgi.dll (1.2.0). Build (x64 Native Tools / vcvars64):
+// tfe_main.c: Taffer's Engine, the dxgi.dll (1.3.0). Build (x64 Native Tools / vcvars64):
 //   cl /nologo /O2 /W3 /LD tfe_main.c /Fe:dxgi.dll /link /NOLOGO
 // tfe_core.c: dxgi exports, logs, addresses, code changes and shared hooks, services, commands, settings;
 // tfe_plugins.c: the plugins in <game>\tfengine\plugins (tfe_api.h), loaded before the game's own code runs;

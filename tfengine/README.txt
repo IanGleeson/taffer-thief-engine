@@ -1,4 +1,4 @@
-TAFFER'S ENGINE  1.2.0
+TAFFER'S ENGINE  1.3.0
 ======================
 
 WHAT IT DOES
@@ -38,12 +38,13 @@ WHAT IT DOES
   first offers each item.
 
 KNOWN LIMITATIONS
-  - Needs the dxgi.dll from Taffer's Engine 1.2.0 or later in the game
+  - Needs the dxgi.dll from Taffer's Engine 1.3.0 or later in the game
     folder (Taffer's Co-op's download includes it). Without it the shop and
     the Extras page are the game's own.
-  - This mod's shop and Extras pages replace the game's. A fan mission's
-    or another mod's own versions of those two pages don't show while it
-    is enabled (a mod listed above it in Extras > Mods wins).
+  - This mod's shop page replaces the game's: a fan mission's or another
+    mod's own shop page doesn't show while it is enabled (a mod listed
+    above it in Extras > Mods wins). Its Extras link is added to whichever
+    Extras page is there.
 
 SETTINGS
   The settings page writes them to
@@ -58,8 +59,6 @@ SETTINGS
     shopBoxes=1       the boxes beside Cash (0 = lines in the starting gear)
     shopRibbon=1      the Black Market ribbon
 
-  dxgi.dll also keeps a copy of the settings for the settings page in the
-  game folder, in tfengine\state.lua; it writes it again at every start.
 
 PLUGINS
   dxgi.dll loads plugins: DLLs written for Taffer's Engine, in the folder
@@ -82,4 +81,4 @@ Problems? dxgi.dll's log is tfengine_<number>.log in
   "settings page" and "plugins". A plugin may write a log of its own
   there (Taffer's Co-op: tfcoop_<number>.log).
 
-by Taffer - version 1.2.0
+by Taffer - version 1.3.0

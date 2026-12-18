@@ -1,6 +1,6 @@
--- Taffer's Engine: the settings page (tfe_settings.rml). dxgi.dll writes the values and which of its features are in
--- to <game>\tfengine\state.lua (dofile reads from the game folder); a change goes back as "tfe_set key=value" on the Kex
--- console, which writes tfengine.txt and applies it at once. The page keeps its own copy and redraws from it.
+-- Taffer's Engine: the settings page (tfe_settings.rml). It asks dxgi.dll through the Lua bridge (1.3.0 and later):
+-- tfe_call("engine.state") gives the values and which features are in, tfe_call("engine.set", key, value) changes one
+-- (written to tfengine.txt and applied at once). The page keeps its own copy and redraws from it.
 tfe = tfe or {}
 tfe.tab = tfe.tab or "shop"
 tfe.focus_key = nil
@@ -27,7 +27,7 @@ local HELP = {
     lists = "Lets the shop's lists be sorted and lets this mod's shop page mark rows. Off: this game version moved the code it needs.",
     menu = "Loads menu pages from every mod that is on in Extras > Mods, in the order of its list (this mod's shop and settings pages among them).",
     ext = "Runs every mod's modscript.lua, not only the first one found, and lets mods add to a game page (menu/ext/<page>.lua) instead of replacing it.",
-    cmds = "Lets this page change the settings. Off: the game's console wasn't found.",
+    lua = "Lets this page show and change the settings, and plugins answer menu pages (tfe_call). Off: this game version moved the code it needs.",
 }
 
 local function esc(s)
@@ -40,12 +40,21 @@ local function esc(s)
 end
 
 local function read_state()
-    tfengine = nil
-    local ok = pcall(dofile, "tfengine/state.lua")
-    if ok and type(tfengine) == "table" then
-        return tfengine
-    end
+    if type(tfe_call) ~= "function" then return nil end
+    local src = tfe_call("engine.state")
+    local f = src and load(src, "=engine.state", "t")
+    local ok, st = false, nil
+    if f then ok, st = pcall(f) end
+    if ok and type(st) == "table" then return st end
     return nil
+end
+
+-- a setting changed through the engine; false when it refused (tfe.why says why)
+local function set(key, value)
+    local r = tfe_call("engine.set", key, tostring(value))
+    if r == "ok" then tfe.why = nil tfe.st = read_state() or tfe.st return true end
+    tfe.why = r
+    return false
 end
 
 local function order_list(st)
@@ -98,10 +107,10 @@ function tfe.render()
     local rows, help
     if st == nil then
         rows = '<tfe_sethead>Taffer\'s Engine</tfe_sethead>'
-            .. '<tfe_note>Taffer\'s Engine\'s dxgi.dll (1.0.0 or later, in the game folder) isn\'t running, so these settings can\'t be shown or changed.</tfe_note>'
+            .. '<tfe_note>Taffer\'s Engine\'s dxgi.dll (1.3.0 or later, in the game folder) isn\'t running, or this game version moved the code it needs, so these settings can\'t be shown or changed.</tfe_note>'
         help = ""
     elseif tfe.tab == "shop" then
-        local can = st.feat ~= nil and st.feat.cmds and st.feat.lists
+        local can = st.feat ~= nil and st.feat.lua and st.feat.lists
         rows = '<tfe_sethead>The shop page</tfe_sethead>'
             .. row("shopBoxes", "Info boxes beside Cash", onoff(st.shopBoxes), can)
             .. row("shopRibbon", "Black Market ribbon", onoff(st.shopRibbon), can)
@@ -115,8 +124,8 @@ function tfe.render()
         help = HELP[key] or "Select a setting to change it. The shop shows a change the next time it opens."
         if st.feat == nil or not st.feat.lists then
             help = "This game version moved code the shop settings rely on, so they can't be changed until Taffer's Engine is updated."
-        elseif not st.feat.cmds then
-            help = "The game's console wasn't found, so this page can't change the settings."
+        elseif tfe.why ~= nil then
+            help = "Not changed: " .. tfe.why
         elseif st.unsaved then
             help = "The last change counts until you quit, but it couldn't be saved to the settings file."
         end
@@ -154,7 +163,7 @@ function tfe.render()
             .. row("lists", "Shop lists", on(f.lists), false)
             .. row("menu", "Menu pages from mods", on(f.menu), false)
             .. row("ext", "Page extensions", on(f.ext), false)
-            .. row("cmds", "Settings page", on(f.cmds), false)
+            .. row("lua", "Settings page", on(f.lua), false)
             .. row("file", "Settings file", "tfengine.txt", false)
         if tfe.focus_key == "file" then
             help = esc(st.file)
@@ -210,11 +219,10 @@ end
 
 function tfe.cycle(key, dir)
     local st = tfe.st
-    if st == nil or st.feat == nil or not st.feat.cmds or not st.feat.lists then return end
+    if st == nil or st.feat == nil or not st.feat.lua or not st.feat.lists then return end
     if key == "shopBoxes" or key == "shopRibbon" or key == "shopSort" then
         local v = (st[key] == 1) and 0 or 1
-        st[key] = v
-        kex.execute("tfe_set " .. key .. "=" .. tostring(v))
+        if not set(key, v) then tfe.render() return end
     elseif string.sub(key, 1, 4) == "ord_" then
         if st.shopSort ~= 1 then return end
         local name = string.sub(key, 5)
@@ -224,8 +232,7 @@ function tfe.cycle(key, dir)
         local to = at + (dir or 1)
         if at == 0 or to < 1 or to > #list then return end
         list[at], list[to] = list[to], list[at]
-        st.shopOrder = table.concat(list, ",")
-        kex.execute("tfe_set shopOrder=" .. st.shopOrder)
+        if not set("shopOrder", table.concat(list, ",")) then tfe.render() return end
     else
         return
     end

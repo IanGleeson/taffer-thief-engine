@@ -41,7 +41,7 @@
 
 #include <stddef.h>
 
-#define TFE_API_VERSION 1
+#define TFE_API_VERSION 2   // 2: LuaFunction
 
 #ifdef __cplusplus
 extern "C" {
@@ -87,6 +87,9 @@ enum {
     TFE_EV_SHOP_LIST = 2,   // one of the shop's lists was just built (and sorted). data: int * (0 starting gear, 1 cart, 2 wares)
 };
 typedef void (*TfeEventFn)(int event, void *data, void *user);
+// A function the menus' Lua calls (version 2): the arguments as text (numbers and booleans as text, nil as NULL). Put the
+// answer into out (0-terminated, outSize bytes) and return 1, or return 0 for nil. On the game thread.
+typedef int (*TfeLuaFn)(int argc, const char *const *argv, char *out, size_t outSize, void *user);
 
 enum { TFE_PATH_LOSSY = 1 };   // api->flags: a folder path has characters outside this PC's code page ('?')
 
@@ -180,6 +183,12 @@ typedef struct TfeApi {
     // --- events ---
     // fn(event, data, user) for each event of that kind from here on, on the main thread. 1 = in.
     int (*On)(TfePlugin *self, int event, TfeEventFn fn, void *user);
+
+    // --- the menus' Lua (version 2) ---
+    // The menus' Lua reaches it as tfe_call("<plugin>.<name>", ...), e.g. tfe_call("hello.greet", "Garrett") from a page
+    // script or a menu/ext/<page>.lua. name: letters, digits, _ and - (no dot). Adding a name again replaces it. 1 = in.
+    // (The engine's own: tfe_call("engine.version"), tfe_call("engine.state"), tfe_call("engine.set", key, value).)
+    int (*LuaFunction)(TfePlugin *self, const char *name, TfeLuaFn fn, void *user);
 } TfeApi;
 
 #define TFE_API_HAS(api, field) ((api)->size >= offsetof(TfeApi, field) + sizeof((api)->field))

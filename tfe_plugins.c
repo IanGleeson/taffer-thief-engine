@@ -277,6 +277,15 @@ static int ApiOn(TfePlugin *self, int event, TfeEventFn fn, void *user)
     return ok;
 }
 
+static int LuaFunctionAdd(TfePlugin *p, const char *name, TfeLuaFn fn, void *user);   // tfe_fixes.c (the Lua bridge)
+static int ApiLuaFunction(TfePlugin *self, const char *name, TfeLuaFn fn, void *user)
+{
+    TfePlugin *p = PluginOf(self);
+    int ok = LuaFunctionAdd(p, name, fn, user);
+    if (!ok) ApiLog(p, NULL, 0, "ERROR Lua: \"%s\" can't be added (letters, digits, _ and -, no dot; at most %d functions)", name ? name : "(null)", 128);
+    return ok;
+}
+
 static TfeApi g_api;
 static void ApiFill(void)
 {
@@ -291,6 +300,7 @@ static void ApiFill(void)
     a->AddDarkCmds = ApiAddDarkCmds; a->FindDarkCmd = ApiFindDarkCmd; a->AddKexCmds = ApiAddKexCmds; a->KexArgs = ApiKexArgs;
     a->Setting = ApiSetting; a->SettingInt = ApiSettingInt; a->SettingPut = ApiSettingPut;
     a->On = ApiOn;
+    a->LuaFunction = ApiLuaFunction;   // v56 (interface 2)
 }
 
 // --- loading --------------------------------------------------------------------------------------------------------

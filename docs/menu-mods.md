@@ -35,8 +35,21 @@ end)
 - When the page loads again, its handlers start afresh from the extension files, so yours aren't added twice, and a mod switched off in the meantime has none.
 - Call `tfe_ext.on` while your file runs, not later from inside a handler.
 
+## 4. Asking the engine and plugins: tfe_call
+
+The menus' Lua has one function from the engine, `tfe_call(name, ...)`, with text in and text out. Numbers and booleans arrive as text, and you get `nil` when there is no answer.
+
+- `tfe_call("engine.version")`: Taffer's Engine's version, e.g. `"1.3.0"`.
+- `tfe_call("engine.state")`: Lua source returning a table of the engine's settings and features (the settings page uses it): `load(tfe_call("engine.state"))()`.
+- `tfe_call("engine.set", key, value)`: changes one of the engine's settings. It returns `"ok"`, or why not.
+- `tfe_call("<plugin>.<name>", ...)`: a function a plugin added (docs/plugins.md), e.g. `tfe_call("hello.greet", "Garrett")`.
+
+Check `type(tfe_call) == "function"` first: with an older engine, or a game version whose Lua code moved, it isn't there.
+
 ## Checking it
 
-The engine's log (`tfengine_<number>.log` in `Saved Games\Nightdive Studios\Thief Remastered`) lists the mod order it uses, which mod each replaced file came from, which mods extended each page, and how many copies of modscript.lua it put together. The settings page's Engine tab (Extras > Taffer's Engine) shows whether "Menu pages from mods" and "Page extensions" are on in this game version.
+The engine's log (`tfengine_<number>.log` in `Saved Games\Nightdive Studios\Thief Remastered`) lists the mod order it uses, which mod each replaced file came from, which mods extended each page, and how many copies of modscript.lua it put together. The settings page's Engine tab (Extras > Taffer's Engine) shows whether "Menu pages from mods", "Page extensions" and "Settings page" (the Lua bridge) are on in this game version.
+
+- When CreateElement makes an element, it gives back a holder with no methods. Insert it first (`parent:InsertBefore(document:CreateElement("x"), sibling)` returns the element), then set its attributes and contents.
 
 Not confirmed yet: a mod subscribed through the Steam Workshop is looked up under its item number (`mods/<id>/`). Kpf files in the mods folder are tested.
