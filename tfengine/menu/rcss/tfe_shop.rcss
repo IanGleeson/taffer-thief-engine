@@ -109,3 +109,11 @@ shop_item.tfe_bm {
 .tfe_rows_dense shop_model.item { width: 50dp; height: 50dp; }
 .tfe_rows_dense shop_name { height: 50dp; }
 .tfe_rows_compact shop_item.tfe_bm, .tfe_rows_dense shop_item.tfe_bm { decorator: image(tfe_ribbon scale-down left top); }
+
+/* The hidden timer of menu/ext/pre_shop.lua's help-box fix: an animation ends a few frames after a buy or sell (two names,
+   so switching the class starts a new one) */
+tfe_tick { display: block; position: absolute; left: 0; top: 0; width: 1dp; height: 1dp; }
+@keyframes tfe_tick_a { 0% { background-color: #ff000000; } 100% { background-color: #0000ff00; } }
+@keyframes tfe_tick_b { 0% { background-color: #ff000000; } 100% { background-color: #0000ff00; } }
+tfe_tick.tfe_tick_a { animation: 0.05s tfe_tick_a; }
+tfe_tick.tfe_tick_b { animation: 0.05s tfe_tick_b; }
