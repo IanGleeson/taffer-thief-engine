@@ -1005,6 +1005,9 @@ static uintptr_t EmExtFile(void *self, const char *rest)
 // out whole, with a log line naming the mod and the line.
 typedef struct JVal { char type; char *s; double n; struct JVal *kid, *next; char *key; } JVal;   // type: o a s n b z
 typedef struct { const char *p, *end; char *arena; size_t used, cap; const char *err; int line; } JP;
+// v59 (review): room for the worst case: a value per 2 bytes of text ("1,"), each a 48-byte node; strings take less than
+// their text (was n * 2 + 4096: a 2.6 KB settings.json was "too big")
+#define JP_ARENA(n) ((n) * 24 + 4096)
 static void *JAlloc(JP *j, size_t n)
 {
     n = (n + 7) & ~(size_t)7;
@@ -1152,7 +1155,7 @@ static void SdLoad(void)
         size_t n = 0; char *t = h ? EmSlurp(self, h, &n) : NULL;
         if (!t) continue;
         JP j; memset(&j, 0, sizeof j);
-        j.p = t; j.end = t + n; j.line = 1; j.cap = n * 2 + 4096; j.arena = (char *)malloc(j.cap);
+        j.p = t; j.end = t + n; j.line = 1; j.cap = JP_ARENA(n); j.arena = (char *)malloc(j.cap);
         if (j.arena) {
             JVal *root = JParse(&j, 0);
             if (root && !j.err) { JWs(&j); if (j.p < j.end) j.err = "text after the end"; }
@@ -1327,14 +1330,438 @@ static int SettingsStateText(char *body, size_t bn)
         (f & FEAT_EXT) ? "true" : "false");
     return n > 0;
 }
+// --- Settings the mods and plugins declare (v59): the settings page's Mods tab ---------------------------------------------
+// A mod's tfengine/settings.json (read through the menu-file route as shop.json is: only mods that are on, again when the
+// mod list changes), or a plugin's api->SettingsDeclare text, in the same form (docs/settings.md):
+//   { "title": "Taffer's Tools",
+//     "settings": [ { "heading": "Flares" },
+//                   { "key": "light", "label": "Flare light", "type": "onoff", "default": true, "help": "..." },
+//                   { "key": "look", "label": "Look", "type": "choice", "choices": [ "plain", { "value": "red", "label": "Red" } ] },
+//                   { "key": "count", "label": "Flares", "type": "number", "min": 0, "max": 10, "step": 1, "default": 3 } ] }
+// Each setting is a row under the title. Its value is <owner>.<key> in tfengine.txt (owner: the mod's kpf name or Workshop
+// id, or the plugin's name; a mod and a plugin of one name are one owner under one heading, so tfcoop.kpf's pages and
+// tfcoop.dll share theirs). engine.set takes any <owner>.<key> of a mod that is on or of a plugin: a declared one checked
+// against its declaration, any other as text (one line, at most 511 characters), so a mod's own pages can keep settings
+// too. A plugin owner hears of each change (TFE_EV_SETTING). Game scripts read the file as user:tfengine.txt.
+#define MS_OWNERS 48
+#define MS_ROWS 512
+#define MS_POOL (256 * 1024)
+#define MS_CHOICES 32
+typedef struct { int owner; char key[49]; char type; int label, help, choices, nchoices, def; double min, max, step; } MsRow;   // type: h heading, o onoff, c choice, n number; text: offsets into g_msPool (0 = "")
+typedef struct { char name[72]; int title, mod; TfePlugin *plug; } MsOwner;   // mod: its place in the mod list, -1 none
+static MsRow g_msRow[MS_ROWS]; static int g_msRows;
+static MsOwner g_msOwner[MS_OWNERS]; static int g_msOwners;
+static char g_msPool[MS_POOL]; static size_t g_msPoolUsed = 1;
+static struct { TfePlugin *p; char *json; int told; } g_msDecl[PLUGIN_MAX]; static int g_msDecls;
+static SRWLOCK g_msLock = SRWLOCK_INIT;   // g_msDecl (a plugin may declare from any thread; the tables are the game thread's)
+static int g_msGen = -1;
+static volatile long g_msDirty = 1;
+
+static int MsStr(const char *s, size_t max)   // s (at most max bytes, not cut inside a UTF-8 character) into the pool; 0 = full
+{
+    size_t l = strlen(s);
+    if (l > max) { l = max; while (l && ((unsigned char)s[l] & 0xC0) == 0x80) l--; }
+    if (g_msPoolUsed + l + 1 > MS_POOL) return 0;
+    int off = (int)g_msPoolUsed;
+    memcpy(g_msPool + off, s, l); g_msPool[off + l] = 0;
+    g_msPoolUsed += l + 1;
+    return off;
+}
+static int MsKeyOk(const char *k)   // letters, digits, _ - . (not first), at most 48
+{
+    size_t n = strlen(k);
+    if (!n || n > 48 || *k == '.') return 0;
+    for (; *k; k++) if (!isalnum((unsigned char)*k) && *k != '_' && *k != '-' && *k != '.') return 0;
+    return 1;
+}
+static int MsTextOk(const char *s, size_t max)   // a value for tfengine.txt: one line, no control characters, 1..max bytes
+{
+    size_t n = strlen(s);
+    if (!n || n > max || s[0] == ' ' || s[n - 1] == ' ') return 0;   // (tfengine.txt's values are read trimmed)
+    for (; *s; s++) if ((unsigned char)*s < 0x20) return 0;
+    return 1;
+}
+static void MsNum(double v, char *out, size_t n) { if (v == 0) v = 0; _snprintf_s(out, n, _TRUNCATE, "%.10g", v); }
+static const char *MsTypeName(char t) { return t == 'o' ? "onoff" : t == 'c' ? "choice" : t == 'n' ? "number" : "heading"; }
+static int MsFindIn(int owner, const char *key)
+{
+    for (int i = 0; i < g_msRows; i++) if (g_msRow[i].owner == owner && g_msRow[i].type != 'h' && !_stricmp(g_msRow[i].key, key)) return i;
+    return -1;
+}
+static int MsFind(const char *full)   // the declared setting <owner>.<key>, -1 when none
+{
+    for (int i = 0; i < g_msRows; i++) {
+        const MsRow *r = &g_msRow[i];
+        size_t ol = strlen(g_msOwner[r->owner].name);
+        if (r->type != 'h' && !_strnicmp(full, g_msOwner[r->owner].name, ol) && full[ol] == '.' && !_stricmp(full + ol + 1, r->key)) return i;
+    }
+    return -1;
+}
+// in as this setting's value (on / off words, a choice in any case, a number snapped to the step) into out; 0 = it isn't one.
+// strict: a number outside the range isn't one (else it is moved into it).
+static int MsNormalize(const MsRow *r, const char *in, char *out, size_t on, int strict)
+{
+    while (*in == ' ') in++;
+    if (r->type == 'o') {
+        if (!_stricmp(in, "1") || !_stricmp(in, "on") || !_stricmp(in, "yes") || !_stricmp(in, "true")) { strcpy_s(out, on, "1"); return 1; }
+        if (!_stricmp(in, "0") || !_stricmp(in, "off") || !_stricmp(in, "no") || !_stricmp(in, "false")) { strcpy_s(out, on, "0"); return 1; }
+        return 0;
+    }
+    if (r->type == 'c') {
+        const char *v = g_msPool + r->choices;
+        for (int i = 0; i < r->nchoices; i++) {
+            const char *l = v + strlen(v) + 1;
+            if (!_stricmp(v, in)) { strcpy_s(out, on, v); return 1; }
+            v = l + strlen(l) + 1;
+        }
+        return 0;
+    }
+    if (r->type == 'n') {
+        char *end;
+        double d = strtod(in, &end);
+        while (*end == ' ') end++;
+        if (end == in || *end || !isfinite(d)) return 0;
+        double eps = r->step * 1e-6;
+        if (strict && (d < r->min - eps || d > r->max + eps)) return 0;
+        if (d < r->min) d = r->min;
+        if (d > r->max) d = r->max;
+        d = r->min + floor((d - r->min) / r->step + 0.5) * r->step;
+        if (d > r->max + eps) d -= r->step;
+        MsNum(d, out, on);
+        return 1;
+    }
+    return 0;
+}
+static void MsValue(int ri, char *out, size_t on)   // the setting's value now: tfengine.txt's when it fits, else the default
+{
+    const MsRow *r = &g_msRow[ri];
+    char full[128], raw[520];
+    _snprintf_s(full, sizeof full, _TRUNCATE, "%s.%s", g_msOwner[r->owner].name, r->key);
+    if (EngineSetting(full, raw, sizeof raw, NULL) && MsNormalize(r, raw, out, on, 0)) return;
+    strcpy_s(out, on, g_msPool + r->def);
+}
+static int MsOwnerGet(const char *name)   // the owner of that name (made when new), -1 when there are too many
+{
+    for (int i = 0; i < g_msOwners; i++) if (!_stricmp(g_msOwner[i].name, name)) return i;
+    if (g_msOwners >= MS_OWNERS) return -1;
+    MsOwner *o = &g_msOwner[g_msOwners];
+    memset(o, 0, sizeof *o);
+    strcpy_s(o->name, sizeof o->name, name);
+    o->mod = -1;
+    return g_msOwners++;
+}
+// one declaration into the tables. quiet: its log lines were written before (a plugin's text, read again)
+static int MsParse(const char *owner, TfePlugin *p, int mod, const char *text, size_t n, const char *what, int quiet)
+{
+    JP j; memset(&j, 0, sizeof j);
+    j.p = text; j.end = text + n; j.line = 1; j.cap = JP_ARENA(n); j.arena = (char *)malloc(j.cap);
+    if (!j.arena) return 0;
+    JVal *root = JParse(&j, 0);
+    if (root && !j.err) { JWs(&j); if (j.p < j.end) j.err = "text after the end"; }
+    JVal *list = root && !j.err ? JGet(root, "settings") : NULL;
+    int oi = list && list->type == 'a' ? MsOwnerGet(owner) : -1;
+    if (oi < 0) {
+        if (!quiet) {
+            if (j.err || !root || root->type != 'o') Log("ERROR settings: %s: %s (line %d) - left out", what, j.err ? j.err : "not an object { ... }", j.line);
+            else if (!list || list->type != 'a') Log("ERROR settings: %s: no \"settings\": [ ... ] list - left out", what);
+            else Log("ERROR settings: %s: more than %d mods and plugins have settings - left out", what, MS_OWNERS);
+        }
+        free(j.arena);
+        return 0;
+    }
+    MsOwner *o = &g_msOwner[oi];
+    if (mod >= 0) o->mod = mod;
+    if (p) o->plug = p;
+    const char *title = JStrOf(root, "title");
+    if (!o->title) {
+        if (title && *title) o->title = MsStr(title, 60);
+        else if (p && p->title[0]) o->title = MsStr(p->title, 60);
+    }
+    int count = 0;
+#define MS_WARN(...) do { if (!quiet) Log(__VA_ARGS__); } while (0)
+    for (JVal *s = list->kid; s; s = s->next) {
+        if (s->type != 'o') { MS_WARN("settings: %s: an entry that isn't { ... } - left out", what); continue; }
+        if (g_msRows >= MS_ROWS) { MS_WARN("ERROR settings: %s: more than %d settings in all - the rest left out", what, MS_ROWS); break; }
+        size_t poolWas = g_msPoolUsed;
+        MsRow *r = &g_msRow[g_msRows];
+        memset(r, 0, sizeof *r);
+        r->owner = oi;
+        const char *head = JStrOf(s, "heading");
+        if (head) {
+            if (!*head) { MS_WARN("settings: %s: an empty heading - left out", what); continue; }
+            r->type = 'h'; r->label = MsStr(head, 60);
+            g_msRows++;
+            continue;
+        }
+        const char *key = JStrOf(s, "key"), *type = JStrOf(s, "type"), *label = JStrOf(s, "label"), *help = JStrOf(s, "help");
+        if (!key || !MsKeyOk(key)) { MS_WARN("settings: %s: a setting without a usable \"key\" (letters, digits, _ - and ., at most 48) - left out", what); continue; }
+        if (MsFindIn(oi, key) >= 0) { MS_WARN("settings: %s: %s is declared twice - the first counts", what, key); continue; }
+        JVal *ch = JGet(s, "choices");
+        char t = type ? (!_stricmp(type, "onoff") ? 'o' : !_stricmp(type, "choice") ? 'c' : !_stricmp(type, "number") ? 'n' : 0)
+                      : (ch ? 'c' : (JGet(s, "min") || JGet(s, "max")) ? 'n' : 'o');
+        if (!t) { MS_WARN("settings: %s: %s's type \"%s\" isn't onoff, choice or number - left out", what, key, type); continue; }
+        strcpy_s(r->key, sizeof r->key, key);
+        r->type = t;
+        r->label = MsStr(label && *label ? label : key, 60);   // (text for the page: a line break shows as a space)
+        r->help = help && *help ? MsStr(help, 400) : 0;
+        int bad = !r->label;
+        if (t == 'c') {
+            r->choices = (int)g_msPoolUsed;
+            for (JVal *c = ch && ch->type == 'a' ? ch->kid : NULL; c && !bad; c = c->next) {
+                char num[40]; const char *v = NULL, *l = NULL;
+                if (c->type == 's') v = l = c->s;
+                else if (c->type == 'n') { MsNum(c->n, num, sizeof num); v = l = num; }
+                else if (c->type == 'o') { v = JStrOf(c, "value"); l = JStrOf(c, "label"); if (!l || !*l) l = v; }
+                if (!v || !MsTextOk(v, 64)) { MS_WARN("settings: %s: %s: a choice without a usable value (one line, at most 64 characters, no space at either end) - left out", what, key); continue; }
+                char dup[80];
+                if (r->nchoices && MsNormalize(r, v, dup, sizeof dup, 1)) { MS_WARN("settings: %s: %s: the choice %s is there twice", what, key, v); continue; }
+                if (r->nchoices >= MS_CHOICES) { MS_WARN("settings: %s: %s: more than %d choices - the rest left out", what, key, MS_CHOICES); break; }
+                if (!MsStr(v, 64) || !MsStr(l, 60)) bad = 1;
+                else r->nchoices++;
+            }
+            if (!bad && !r->nchoices) { MS_WARN("settings: %s: %s is a choice without \"choices\": [ ... ] - left out", what, key); g_msPoolUsed = poolWas; continue; }
+        } else if (t == 'n') {
+            JVal *mn = JGet(s, "min"), *mx = JGet(s, "max"), *st = JGet(s, "step");
+            r->min = mn && mn->type == 'n' && isfinite(mn->n) ? mn->n : 0;
+            r->max = mx && mx->type == 'n' && isfinite(mx->n) ? mx->n : 100;
+            r->step = st && st->type == 'n' && isfinite(st->n) && st->n > 0 ? st->n : 1;
+            if (r->max < r->min) { MS_WARN("settings: %s: %s's max is below its min - left out", what, key); g_msPoolUsed = poolWas; continue; }
+        }
+        JVal *dv = JGet(s, "default");
+        char def[80] = "", norm[80] = "";
+        if (dv && dv->type == 'b') strcpy_s(def, sizeof def, dv->n ? "1" : "0");
+        else if (dv && dv->type == 's') strncpy_s(def, sizeof def, dv->s, _TRUNCATE);
+        else if (dv && dv->type == 'n') MsNum(dv->n, def, sizeof def);
+        if (!def[0] || !MsNormalize(r, def, norm, sizeof norm, 0)) {
+            if (def[0]) MS_WARN("settings: %s: %s's default \"%s\" isn't one of its values - the first used", what, key, def);
+            if (t == 'o') strcpy_s(norm, sizeof norm, "0");
+            else if (t == 'c') strcpy_s(norm, sizeof norm, g_msPool + r->choices);
+            else MsNum(r->min, norm, sizeof norm);
+        }
+        r->def = bad ? 0 : MsStr(norm, 79);
+        if (bad || !r->def) { MS_WARN("ERROR settings: %s: no room for more settings' text - %s and the rest left out", what, key); g_msPoolUsed = poolWas; break; }
+        g_msRows++; count++;
+    }
+#undef MS_WARN
+    if (!quiet) Log("settings: %s: %d settings", what, count);
+    free(j.arena);
+    return 1;
+}
+// The tables again when a plugin declared or the mod list changed: the plugins' (in the order they declared), then every
+// enabled mod's tfengine/settings.json. Game thread.
+static void MsLoad(void)
+{
+    void *self = g_emSelf;
+    int mods = self && g_emCloseNext;
+    if (mods) EmModsRefresh();
+    int gen = mods ? (int)g_emGen : -2;
+    if (gen == g_msGen && !g_msDirty) return;
+    g_msGen = gen;
+    InterlockedExchange(&g_msDirty, 0);
+    g_msRows = 0; g_msOwners = 0; g_msPoolUsed = 1; g_msPool[0] = 0;
+    struct { TfePlugin *p; char *json; int told; } d[PLUGIN_MAX];   // (review) copies, parsed outside the lock
+    int nd = 0;
+    AcquireSRWLockExclusive(&g_msLock);
+    for (int i = 0; i < g_msDecls; i++) {
+        d[nd].p = g_msDecl[i].p; d[nd].told = g_msDecl[i].told; d[nd].json = _strdup(g_msDecl[i].json);
+        g_msDecl[i].told = 1;
+        if (d[nd].json) nd++;
+    }
+    ReleaseSRWLockExclusive(&g_msLock);
+    for (int i = 0; i < nd; i++) {
+        char what[100];
+        _snprintf_s(what, sizeof what, _TRUNCATE, "plugin %s", d[i].p->name);
+        TfePlugin *prev = t_plugin;
+        t_plugin = d[i].p;   // its lines into its log
+        __try { MsParse(d[i].p->name, d[i].p, -1, d[i].json, strlen(d[i].json), what, d[i].told); }
+        __except (EXCEPTION_EXECUTE_HANDLER) { Log("ERROR settings: %s: reading it faulted", what); }
+        t_plugin = prev;
+        free(d[i].json);
+    }
+    for (int m = 0; mods && m < g_emMods; m++) {
+        uintptr_t h = EmModOpen(self, m, "tfengine/settings.json");
+        size_t n = 0; char *t = h ? EmSlurp(self, h, &n) : NULL;
+        if (!t) continue;
+        char what[120];
+        _snprintf_s(what, sizeof what, _TRUNCATE, "%s's tfengine/settings.json", g_emMod[m]);
+        MsParse(g_emMod[m], NULL, m, t, n, what, 0);
+        free(t);
+    }
+}
+// api->SettingsDeclare (tfe_plugins.c; t_plugin is p): the text kept, read into the tables by the next MsLoad. Its JSON is
+// checked here so the plugin's log says at once what is wrong with it.
+static int MsDeclarePlugin(TfePlugin *p, const char *json)
+{
+    size_t n = strnlen(json, 65537);
+    if (n > 65536) { Log("ERROR settings: the declaration is longer than 64 KB - not read"); return 0; }
+    JP j; memset(&j, 0, sizeof j);
+    j.p = json; j.end = json + n; j.line = 1; j.cap = JP_ARENA(n); j.arena = (char *)malloc(j.cap);
+    if (!j.arena) return 0;
+    JVal *root = JParse(&j, 0);
+    if (root && !j.err) { JWs(&j); if (j.p < j.end) j.err = "text after the end"; }
+    JVal *list = root && !j.err ? JGet(root, "settings") : NULL;
+    int ok = list && list->type == 'a';
+    if (!ok) Log("ERROR settings: %s (line %d) - not read", j.err ? j.err : !root || root->type != 'o' ? "not an object { ... }" : "no \"settings\": [ ... ] list", j.line);
+    free(j.arena);
+    char *copy = ok ? _strdup(json) : NULL;
+    if (!copy) return 0;
+    char *old = NULL;
+    AcquireSRWLockExclusive(&g_msLock);
+    int i = 0;
+    for (; i < g_msDecls; i++) if (g_msDecl[i].p == p) break;
+    if (i < PLUGIN_MAX) {
+        old = i < g_msDecls ? g_msDecl[i].json : NULL;
+        g_msDecl[i].p = p; g_msDecl[i].json = copy; g_msDecl[i].told = 0;
+        if (i == g_msDecls) g_msDecls++;
+        copy = NULL;
+    }
+    ReleaseSRWLockExclusive(&g_msLock);
+    free(old);
+    if (copy) { free(copy); return 0; }
+    InterlockedExchange(&g_msDirty, 1);
+    return 1;
+}
+// engine.set "<owner>.<key>": a declared setting checked against its declaration; else a mod that is on, or a plugin, any
+// one-line text. Written, logged, the owner's plugin told. msg: "ok", or why not.
+static void MsSet(const char *full, const char *val, char *msg, size_t mn)
+{
+    MsLoad();
+    char norm[520], owner[72] = "", key[64] = "";
+    int ri = MsFind(full);
+    if (ri >= 0) {
+        const MsRow *r = &g_msRow[ri];
+        if (!MsNormalize(r, val, norm, sizeof norm, 1)) {
+            char lo[40], hi[40];
+            MsNum(r->min, lo, sizeof lo); MsNum(r->max, hi, sizeof hi);
+            if (r->type == 'o') _snprintf_s(msg, mn, _TRUNCATE, "%s: \"%s\" is not on or off", full, val);
+            else if (r->type == 'c') _snprintf_s(msg, mn, _TRUNCATE, "%s: \"%s\" is not one of its choices", full, val);
+            else _snprintf_s(msg, mn, _TRUNCATE, "%s: \"%s\" is not a number from %s to %s", full, val, lo, hi);
+            return;
+        }
+        strcpy_s(owner, sizeof owner, g_msOwner[r->owner].name);
+        strcpy_s(key, sizeof key, r->key);
+    } else {
+        size_t best = 0;   // the longest name that starts the key (a name may hold a dot)
+        for (int i = 0; i < g_emMods + g_plugins; i++) {
+            const char *nm = i < g_emMods ? g_emMod[i] : g_plugin[i - g_emMods].name;
+            size_t l = strlen(nm);
+            if (l > best && !_strnicmp(full, nm, l) && full[l] == '.') { best = l; strcpy_s(owner, sizeof owner, nm); }
+        }
+        if (!best) { _snprintf_s(msg, mn, _TRUNCATE, "\"%s\" is not a setting (a mod's own are <mod>.<key>, for a mod that is on)", full); return; }
+        if (!MsKeyOk(full + best + 1)) { _snprintf_s(msg, mn, _TRUNCATE, "%s: after the mod's name, letters, digits, _ - and . only (at most 48)", full); return; }
+        if (strlen(val) > 511 || strpbrk(val, "\r\n")) { _snprintf_s(msg, mn, _TRUNCATE, "%s: the value has to be one line of at most 511 characters", full); return; }
+        // (review) an empty value takes the key out of tfengine.txt (else a mod's own keys could only pile up)
+        strcpy_s(key, sizeof key, full + best + 1);
+        strcpy_s(norm, sizeof norm, val);
+    }
+    char canon[128];
+    _snprintf_s(canon, sizeof canon, _TRUNCATE, "%s.%s", owner, key);
+    int kept, ok = EngineSettingPutK(canon, (ri < 0 && !norm[0]) ? NULL : norm, &kept);
+    if (!kept) {   // (review) not even in memory: tfengine.txt is full (or was too long to read whole)
+        Log("ERROR settings: %s=%s not changed: tfengine.txt is full", canon, norm);
+        _snprintf_s(msg, mn, _TRUNCATE, "%s: the settings file is full (%d KB), so it can't be changed", canon, TFE_SETTINGS_MAX / 1024);
+        return;
+    }
+    g_tsUnsaved = !ok;
+    Log("settings: %s=%s%s", canon, norm, ok ? "" : " (ERROR tfengine.txt not written)");
+    strcpy_s(msg, mn, "ok");
+    PluginFireOwner(owner, TFE_EV_SETTING, key);
+}
+// engine.modsettings: the Lua source of the declared settings, owners in the mod list's order and then the plugins':
+// "return { owners = { { name, title, rows = { { heading } | { key, label, type, value, help, choices | min, max, step } } } },
+// more = <owners left out: no room> }"
+typedef struct { char *p; size_t n, cap; int over; } MsOut;
+static void MsPutN(MsOut *o, const char *s, size_t l)
+{
+    if (o->over || o->n + l + 1 > o->cap) { o->over = 1; return; }
+    memcpy(o->p + o->n, s, l); o->n += l; o->p[o->n] = 0;
+}
+static void MsPut(MsOut *o, const char *s) { MsPutN(o, s, strlen(s)); }
+static void MsPutQ(MsOut *o, const char *s)   // a Lua string literal
+{
+    MsPutN(o, "\"", 1);
+    for (const char *a = s; *a; ) {
+        const char *b = a;
+        while (*b && *b != '"' && *b != '\\' && (unsigned char)*b >= 0x20) b++;
+        MsPutN(o, a, (size_t)(b - a));
+        if (!*b) break;
+        if (*b == '"' || *b == '\\') { char e[2] = { '\\', *b }; MsPutN(o, e, 2); }
+        else MsPutN(o, " ", 1);
+        a = b + 1;
+    }
+    MsPutN(o, "\"", 1);
+}
+static int MsStateText(char *out, size_t on)
+{
+    MsOut o = { out, 0, on > 64 ? on - 64 : 0, 0 };   // room kept for the tail
+    int order[MS_OWNERS], n = 0, more = 0;
+    for (int i = 0; i < g_msOwners; i++) {   // by their place in the mod list; plugins alone after, as they declared
+        int at = n;
+        while (at > 0 && g_msOwner[i].mod >= 0 && (g_msOwner[order[at - 1]].mod < 0 || g_msOwner[order[at - 1]].mod > g_msOwner[i].mod)) at--;
+        memmove(&order[at + 1], &order[at], (size_t)(n - at) * sizeof order[0]);
+        order[at] = i; n++;
+    }
+    MsPut(&o, "return { owners = {");
+    int put = 0;
+    for (int k = 0; k < n; k++) {
+        int oi = order[k];
+        const MsOwner *ow = &g_msOwner[oi];
+        size_t was = o.n;
+        int rows = 0, any = 0;
+        for (int i = 0; i < g_msRows && !any; i++) any = g_msRow[i].owner == oi && g_msRow[i].type != 'h';
+        if (!any) continue;   // (review) every row left out: no empty heading
+        MsPut(&o, put++ ? ",\n { name = " : "\n { name = "); MsPutQ(&o, ow->name);
+        MsPut(&o, ", title = "); MsPutQ(&o, ow->title ? g_msPool + ow->title : ow->name);
+        MsPut(&o, ow->plug ? ", plugin = true" : ", plugin = false");
+        MsPut(&o, ", rows = {");
+        for (int i = 0; i < g_msRows; i++) {
+            const MsRow *r = &g_msRow[i];
+            if (r->owner != oi) continue;
+            MsPut(&o, rows++ ? ",\n   { " : "\n   { ");
+            if (r->type == 'h') { MsPut(&o, "heading = "); MsPutQ(&o, g_msPool + r->label); MsPut(&o, " }"); continue; }
+            char v[520], num[48];
+            MsValue(i, v, sizeof v);
+            MsPut(&o, "key = "); MsPutQ(&o, r->key);
+            MsPut(&o, ", label = "); MsPutQ(&o, g_msPool + r->label);
+            MsPut(&o, ", type = \""); MsPut(&o, MsTypeName(r->type));
+            MsPut(&o, "\", value = "); MsPutQ(&o, v);
+            if (r->help) { MsPut(&o, ", help = "); MsPutQ(&o, g_msPool + r->help); }
+            if (r->type == 'c') {
+                MsPut(&o, ", choices = {");
+                const char *cv = g_msPool + r->choices;
+                for (int c = 0; c < r->nchoices; c++) {
+                    const char *cl = cv + strlen(cv) + 1;
+                    MsPut(&o, c ? ", { value = " : " { value = "); MsPutQ(&o, cv);
+                    MsPut(&o, ", label = "); MsPutQ(&o, cl); MsPut(&o, " }");
+                    cv = cl + strlen(cl) + 1;
+                }
+                MsPut(&o, " }");
+            } else if (r->type == 'n') {
+                MsNum(r->min, num, sizeof num); MsPut(&o, ", min = "); MsPut(&o, num);
+                MsNum(r->max, num, sizeof num); MsPut(&o, ", max = "); MsPut(&o, num);
+                MsNum(r->step, num, sizeof num); MsPut(&o, ", step = "); MsPut(&o, num);
+            }
+            MsPut(&o, " }");
+        }
+        MsPut(&o, " } }");
+        if (o.over) { o.over = 0; o.n = was; out[was] = 0; more = n - k; break; }   // no room: this owner and the rest left out
+    }
+    char tail[64];
+    _snprintf_s(tail, sizeof tail, _TRUNCATE, " },\n more = %d }\n", more);
+    o.cap = on;
+    MsPut(&o, tail);
+    return !o.over;
+}
+
 // engine.set: a known key, the value checked, written and applied. msg: "ok", or why not.
 static void TsSet(const char *key, const char *v0, char *msg, size_t mn)
 {
-    char val[200];
+    char val[520];
     while (*v0 == ' ') v0++;
     if (strlen(v0) >= sizeof val) { _snprintf_s(msg, mn, _TRUNCATE, "%s: the value is too long", key); return; }
     strcpy_s(val, sizeof val, v0);
     for (char *e = val + strlen(val); e > val && (e[-1] == ' ' || e[-1] == '\r' || e[-1] == '\n'); ) *--e = 0;
+    if (strchr(key, '.')) { MsSet(key, val, msg, mn); return; }   // v59: a mod's or a plugin's (the engine's own have no dot)
     for (int i = 0; i < (int)(sizeof TS_FLAGS / sizeof TS_FLAGS[0]); i++) {
         if (_stricmp(key, TS_FLAGS[i].key) != 0) continue;
         int on = !_stricmp(val, "1") || !_stricmp(val, "on") || !_stricmp(val, "yes") || !_stricmp(val, "true");
@@ -1425,8 +1852,14 @@ static int LuaDispatch(int argc, const char *const *argv, char *out, size_t on)
     if (!_stricmp(name, "engine.version")) { strcpy_s(out, on, TFE_VERSION); return 1; }
     if (!_stricmp(name, "engine.setting")) {   // v58: one of the engine's settings (tfengine.txt), nil when it isn't set
         if (argc < 2 || !argv[1]) return 0;
+        if (strchr(argv[1], '.')) {   // v59: a declared one is its value or its default
+            MsLoad();
+            int ri = MsFind(argv[1]);
+            if (ri >= 0) { MsValue(ri, out, on); return 1; }
+        }
         return EngineSetting(argv[1], out, on, NULL);
     }
+    if (!_stricmp(name, "engine.modsettings")) { MsLoad(); return MsStateText(out, on); }   // v59: the Mods tab
     if (!_stricmp(name, "engine.state")) { SdLoad(); return SettingsStateText(out, on); }   // v57: the mods' families
     if (!_stricmp(name, "engine.set")) {
         if (argc < 3 || !argv[1] || !argv[2]) { strcpy_s(out, on, "engine.set needs a key and a value"); return 1; }
@@ -1461,7 +1894,7 @@ static int LuaDispatchSafe(int argc, const char *const *argv, char *out, size_t 
 #define LUA_ARGS 16
 static int __cdecl LuaTfeCall(void *L)
 {
-    static char out[65536], num[LUA_ARGS][40];   // the game thread only
+    static char out[262144], num[LUA_ARGS][40];   // the game thread only (v59: 256 KB, the Mods tab's settings)
     const char *argv[LUA_ARGS];
     int argc = 0;
     unsigned char *a = *(unsigned char **)LUA_CI(L) + 16, *top = LUA_TOP(L);

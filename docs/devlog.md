@@ -160,3 +160,39 @@ The game reads menu pages only from base.kpf, <game>\local (with -local) and a c
   engine setting by key). The ribbon scales down with the row. Both lists full stay under the shop's 30 item-picture slots
   (about 26 rows on screen at most). Settings page row "Shop rows".
 - Runs rc1 (no setting: compact) and rc2 (the settings page: compact -> dense in tfengine.txt, then the shop dense); 0 ERROR.
+
+### 1.5.0: settings for mods and plugins (v59; 18 December 2026)
+
+Two gaps closed: mods and plugins couldn't add rows to the settings page (it draws its rows from the engine's list), and a
+kpf mod couldn't save a setting (engine.set took the engine's keys only). docs/settings.md.
+- A mod's tfengine/settings.json, or a plugin's `api->SettingsDeclare(self, json)` (interface 3), in one form: a title and
+  a list of rows (onoff, choice with choices, number with min / max / step, heading), each with a key, label, default and
+  help line. Read through the menu-file route as shop.json is (mods that are on; again when cam_mod.ini changes), the
+  plugins' texts kept and read again with them (MsLoad). Mistakes logged with the mod and the line; a row with one left out.
+- Values are `<owner>.<key>` in tfengine.txt (owner: the kpf's name or Workshop id, or the plugin's name; tfcoop.kpf and
+  tfcoop.dll are one owner). engine.set takes a declared one when it fits (on / off words, a choice in any case, a number
+  in range, snapped to the step), and any other `<mod>.<key>` of a mod that is on or a plugin as one line of text (a mod's
+  own pages keep settings that way). engine.setting gives a declared one's value or default, fixing a value that doesn't
+  fit. engine.modsettings is the Lua source of every declared row with its value. The owner plugin gets TFE_EV_SETTING
+  (data: the key), only it. tfengine.txt may be 32 KB now; tfe_call's answer 256 KB.
+- The settings page: a Mods tab (the Options frame's fourth slot: Shop, Mods, Engine, Plugins), a heading per owner in
+  the mod list's order then the plugins', the declared headings smaller under it. Arrows change a row; a click on a number
+  goes round from its top to its bottom, the arrows stop at the ends. The headings right above a row scroll into view
+  with it.
+- Game scripts read the file as user:tfengine.txt: docs/settings.md has a Squirrel reader (checked with sq.exe 3.1).
+- examples/hello declares a choice and a switch and reads them again on TFE_EV_SETTING.
+- Offline: scratchpad mx/ms_test.c (the fake file interface, two plugins, four test mods: a good file with bad rows, a
+  plugin-named mod, a broken file, one without a list): every check passes (defaults, tfengine.txt values fixed, the
+  sets refused with their reasons, each plugin hearing only its own, a mod turned off losing its rows, a small buffer
+  leaving owners out and counting them). mx/page_sim.lua runs tfe_settings.lua under Lua 5.4.9 against the engine's
+  output: the rows, help, each kind of change and the tab order.
+- Review (subagent, 18 December 2026), fixed: the JSON arena was twice the text, so a 2.6 KB settings.json (25 rows)
+  was "too big" (shop.json had the same limit): now 24 times (JP_ARENA), 400 rows read; engine.set said "ok" when
+  tfengine.txt was full and nothing changed: now says so (EngineSettingPutK: kept in memory or not), and an empty value
+  takes a mod's free-text key out; Workshop mods' owner is the item number (docs); a number whose max isn't on a step
+  wrote a no-op at the top; plugins' texts parsed from copies outside the lock; an owner with no usable rows had an empty
+  heading; reads of the settings text are locked against the page's writes (plugins read from their own threads).
+- In the game (etest -Tag ms1: this dxgi.dll, tfengine.kpf, hello.dll, a test mod tfsettest.kpf with every row kind and a
+  main-menu extension; etest's new mods step, tabs now counted): the Mods tab in the fourth slot with both owners, Glow
+  On -> Off and Count 2 -> 2.5 written as tfsettest.glow=0 / tfsettest.count=2.5, the test mod's page saving its own
+  free-text counter (tfsettest.shows 1 -> 2) and reading the values back on the main menu; 0 ERROR.

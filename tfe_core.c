@@ -724,10 +724,11 @@ static int CoreAddKexCmds(KexCmd *cmds, int n)
 // --- the engine's settings (v49) -----------------------------------------------------------------------------------
 // Saved Games\...\tfengine.txt: one "key=value" a line ('#' starts a comment). Read once at start-up (EngineInit); a
 // missing file or key means the default. v52: the settings page writes it (EngineSettingPut); comments and unknown keys stay.
-#define TFE_VERSION "1.4.0"   // Taffer's Engine's version (the start-up log line, the settings page's Engine tab, api->engineVersion)
-#define TFE_SETTINGS_MAX 8192
+#define TFE_VERSION "1.5.0"   // Taffer's Engine's version (the start-up log line, the settings page's Engine tab, api->engineVersion)
+#define TFE_SETTINGS_MAX 32768   // v59: the mods' settings too
 static char g_tfeSettings[TFE_SETTINGS_MAX];
 static int g_tfeSettingsCut;   // v52 (review): the file is longer than the buffer - never written back (it would lose the rest)
+static SRWLOCK g_tfeSetLock = SRWLOCK_INIT;   // v59 (review): plugins read from their own threads while the page writes
 static void EngineSettingsLoad(void)
 {
     char path[MAX_PATH];
@@ -753,6 +754,7 @@ static int EngineSetting(const char *key, char *out, size_t n, const char *def)
     size_t kl = strlen(key);
     int found = 0;
     strcpy_s(out, n, def ? def : "");
+    AcquireSRWLockShared(&g_tfeSetLock);
     for (const char *l = g_tfeSettings; *l; ) {
         const char *e = l; while (*e && *e != '\n') e++;
         const char *s = l; while (s < e && (*s == ' ' || *s == '\t')) s++;
@@ -768,15 +770,19 @@ static int EngineSetting(const char *key, char *out, size_t n, const char *def)
         }
         l = *e ? e + 1 : e;
     }
+    ReleaseSRWLockShared(&g_tfeSetLock);
     return found;
 }
 // v52: key=value into the settings (every earlier line of that key taken out, the new one at the end) and the file
 // written again (a temporary file, then moved over it). Game thread (the settings page's command). 1 = written; 0 = not
 // (the setting still counts for this session). The file is read once at start-up: edits made to it while the game runs
-// are replaced by the next change from the page.
-static int EngineSettingPut(const char *key, const char *value)
+// are replaced by the next change from the page. v59: value NULL takes the key out. Returns 0 when the change isn't even
+// in memory (*kept 0: the file is longer than the buffer, or the buffer would overflow) and 0 with *kept 1 when only the
+// file couldn't be written.
+static int EngineSettingPutK(const char *key, const char *value, int *kept)
 {
-    static char buf[TFE_SETTINGS_MAX];
+    static char buf[TFE_SETTINGS_MAX];   // the game thread (the settings page, the plugins' SettingPut)
+    *kept = 0;
     if (g_tfeSettingsCut || !SaveDir()[0]) return 0;
     size_t kl = strlen(key), o = 0;
     for (const char *l = g_tfeSettings; *l; ) {
@@ -795,10 +801,15 @@ static int EngineSettingPut(const char *key, const char *value)
         }
         l = e + (*e ? 1 : 0);
     }
-    int n = _snprintf_s(buf + o, sizeof buf - o, _TRUNCATE, "%s=%s\r\n", key, value);
-    if (n < 0) return 0;
-    o += (size_t)n;
+    if (value) {
+        int n = _snprintf_s(buf + o, sizeof buf - o, _TRUNCATE, "%s=%s\r\n", key, value);
+        if (n < 0) return 0;
+        o += (size_t)n;
+    }
+    AcquireSRWLockExclusive(&g_tfeSetLock);
     memcpy(g_tfeSettings, buf, o); g_tfeSettings[o] = 0;
+    ReleaseSRWLockExclusive(&g_tfeSetLock);
+    *kept = 1;
     char path[MAX_PATH], tmp[MAX_PATH];
     if (!SaveDir()[0]) return 0;
     _snprintf_s(path, sizeof path, _TRUNCATE, "%s\\tfengine.txt", SaveDir());
@@ -810,6 +821,7 @@ static int EngineSettingPut(const char *key, const char *value)
     if (!ok || !MoveFileExA(tmp, path, MOVEFILE_REPLACE_EXISTING)) { DeleteFileA(tmp); return 0; }
     return 1;
 }
+static int EngineSettingPut(const char *key, const char *value) { int kept; return EngineSettingPutK(key, value, &kept); }
 // a number, or yes / no words (true, on, yes = 1; false, off, no = 0)
 static int EngineSettingInt(const char *key, int def)
 {

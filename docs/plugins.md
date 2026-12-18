@@ -2,7 +2,7 @@
 
 Only one `dxgi.dll` fits in the game folder. Taffer's Engine is one, so a native mod built on it doesn't ship its own: it's a plugin, a 64-bit DLL that the engine loads. Several plugins work side by side, and they can hook the same game functions as the engine and as each other. [Taffer's Co-op](https://github.com/IanGleeson/taffer-thief-coop) is one (`tfcoop.dll`).
 
-The interface is [tfe_api.h](../tfe_api.h); every function is described there. [examples/hello/hello.c](../examples/hello/hello.c) is a complete plugin: a setting, a console command for the menus and one for scripts, a function for the menus' Lua, two events, and a hook on a function the engine hooks too.
+The interface is [tfe_api.h](../tfe_api.h); every function is described there. [examples/hello/hello.c](../examples/hello/hello.c) is a complete plugin: settings on the settings page, a console command for the menus and one for scripts, a function for the menus' Lua, two events, and a hook on a function the engine hooks too.
 
 ## The basics
 
@@ -37,7 +37,7 @@ The code functions can be called from any thread. Every write pauses the game's 
 ## Commands, settings, logs
 
 - `AddKexCmds`: commands for the Kex console, the one the menus' Lua reaches with `kex.execute("name args")`. Read the arguments with `KexArgs`. `AddDarkCmds`: commands for Dark's console, which Squirrel scripts reach with `Debug.Command("name", "arg")`. Keep both arrays in memory for the whole session.
-- Settings are lines `<plugin>.<key>=<value>` in `tfengine.txt` in the game's Saved Games folder: `Setting`, `SettingInt` and `SettingPut`.
+- Settings are lines `<plugin>.<key>=<value>` in `tfengine.txt` in the game's Saved Games folder: `Setting`, `SettingInt` and `SettingPut`. `SettingsDeclare` (interface 3, Taffer's Engine 1.5.0) puts them on the settings page's Mods tab, in the JSON a mod's `tfengine/settings.json` uses ([settings.md](settings.md)); `On(self, TFE_EV_SETTING, fn, user)` then tells you when a player changes one (the data is the key, without your plugin's name).
 - `api->Log(self, __FILE__, __LINE__, fmt, ...)` writes to the engine's log (`tfengine_<pid>.log`), each line starting with `[plugin]`. `api->LogFile(self, "name", verbose)` gives you a file of your own instead (`name_<pid>.log`, the newest five kept). Outside test runs one call site writes at most 20 lines per 10 seconds. Pass `NULL, 0` as the site for lines that must never be dropped.
 
 ## Sharing it

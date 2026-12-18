@@ -1,4 +1,4 @@
-TAFFER'S ENGINE  1.4.0
+TAFFER'S ENGINE  1.5.0
 ======================
 
 WHAT IT DOES
@@ -23,6 +23,10 @@ WHAT IT DOES
               mod adds). Left and Right change a setting; the shop shows
               the change the next time it opens. A tab longer than the page
               scrolls.
+    Mods    - settings other mods and plugins put here, under each mod's
+              name, in the order of Extras > Mods. A mod that is off has
+              none here. Each one's help line says when a change takes
+              effect.
     Engine  - what dxgi.dll does in this game: each of its fixes, on or
               off, and where the settings file is.
     Plugins - the plugins dxgi.dll loaded (see PLUGINS below), with their
@@ -32,7 +36,8 @@ WHAT IT DOES
   Mods (the game only reads its own), runs every mod's modscript.lua (the
   game ran only the first it found), and lets mods add to a game page
   instead of replacing it. Taffer's Co-op's page comes in this way. For
-  modders: docs/menu-mods.md in the engine's repository.
+  modders: docs/menu-mods.md in the engine's repository, and
+  docs/settings.md for a mod's settings on the Mods tab.
 
   dxgi.dll's other fixes work without this mod: Extras > Mods shows each
   mod's picture, a mod's HUD icon no longer blanks another's picture when it
@@ -41,7 +46,7 @@ WHAT IT DOES
   first offers each item.
 
 KNOWN LIMITATIONS
-  - Needs the dxgi.dll from Taffer's Engine 1.4.0 or later in the game
+  - Needs the dxgi.dll from Taffer's Engine 1.5.0 or later in the game
     folder (Taffer's Co-op's download includes it). Without it the shop and
     the Extras page are the game's own.
   - This mod's shop page replaces the game's: a fan mission's or another
@@ -66,6 +71,8 @@ SETTINGS
     shopRibbon=1      the Black Market ribbon
     shopRows=compact  the shop rows' height: normal (the game's), compact
                       (the default, about 11 rows) or dense (about 13)
+  Other mods' and plugins' settings are in the same file as
+  <mod>.<key>=<value> lines, e.g. hello.loud=1.
 
 
 PLUGINS
@@ -86,7 +93,7 @@ INSTALLING
 Problems? dxgi.dll's log is tfengine_<number>.log in
   %USERPROFILE%\Saved Games\Nightdive Studios\Thief Remastered\
   (one per game start). Its lines start with "menu files", "shop",
-  "settings page" and "plugins". A plugin may write a log of its own
+  "settings", "settings page" and "plugins". A plugin may write a log of its own
   there (Taffer's Co-op: tfcoop_<number>.log).
 
-by Taffer - version 1.4.0
+by Taffer - version 1.5.0

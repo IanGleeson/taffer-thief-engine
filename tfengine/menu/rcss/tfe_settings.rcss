@@ -52,6 +52,7 @@ tfe_tab.on { color: var(--button-active-color); }
 tfe_tab.t1 { left: 213dp; width: 234dp; }
 tfe_tab.t2 { left: 461dp; width: 239dp; }
 tfe_tab.t3 { left: 713dp; width: 227dp; }
+tfe_tab.t4 { left: 953dp; width: 224dp; }
 
 tfe_ocontent {
     position: absolute;
@@ -84,6 +85,17 @@ tfe_sethead {
     font-family: var(--alt-font-family);
     font-size: 18pt;
     line-height: 40dp;
+}
+
+/* a heading inside a mod's settings (the Mods tab): under the mod's own */
+tfe_sethead.sub {
+    height: 36dp;
+    margin-bottom: 4dp;
+    padding-left: 56dp;
+    border-bottom-width: 0dp;
+    font-size: 16pt;
+    line-height: 36dp;
+    color: #b8ab8c;
 }
 
 tfe_srow {

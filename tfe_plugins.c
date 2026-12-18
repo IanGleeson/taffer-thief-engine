@@ -49,6 +49,21 @@ static void PluginFire(int ev, void *data)   // main thread
         t_plugin = prev;
     }
 }
+// v59: an event for the plugin of that name only (TFE_EV_SETTING: one of its settings changed). main thread
+static void PluginFireOwner(const char *owner, int ev, void *data)
+{
+    AcquireSRWLockShared(&g_plugLock);
+    int n = g_evs;
+    ReleaseSRWLockShared(&g_plugLock);
+    for (int i = 0; i < n; i++) {
+        if (g_ev[i].ev != ev || !g_ev[i].p || _stricmp(g_ev[i].p->name, owner) != 0) continue;
+        TfePlugin *prev = t_plugin;
+        t_plugin = g_ev[i].p;
+        __try { g_ev[i].fn(ev, data, g_ev[i].user); }
+        __except (EXCEPTION_EXECUTE_HANDLER) { Log("ERROR event %d: the plugin's handler faulted", ev); ApiCaveAbandon(); }
+        t_plugin = prev;
+    }
+}
 
 // --- commands kept until the consoles exist ----------------------------------------------------------------------
 #define CMDQ_MAX 64
@@ -268,7 +283,7 @@ static int ApiSettingPut(TfePlugin *self, const char *key, const char *value)
 static int ApiOn(TfePlugin *self, int event, TfeEventFn fn, void *user)
 {
     TfePlugin *p = PluginOf(self);
-    if (!fn || (event != TFE_EV_MENUS && event != TFE_EV_SHOP_LIST && event != TFE_EV_LOADED)) return 0;
+    if (!fn || (event != TFE_EV_MENUS && event != TFE_EV_SHOP_LIST && event != TFE_EV_LOADED && event != TFE_EV_SETTING)) return 0;
     int ok = 0;
     AcquireSRWLockExclusive(&g_plugLock);
     if (g_evs < EV_MAX) { g_ev[g_evs].ev = event; g_ev[g_evs].fn = fn; g_ev[g_evs].user = user; g_ev[g_evs].p = p; g_evs++; ok = 1; }
@@ -284,6 +299,14 @@ static int ApiLuaFunction(TfePlugin *self, const char *name, TfeLuaFn fn, void *
     int ok = LuaFunctionAdd(p, name, fn, user);
     if (!ok) ApiLog(p, NULL, 0, "ERROR Lua: \"%s\" can't be added (letters, digits, _ and -, no dot; at most %d functions)", name ? name : "(null)", 128);
     return ok;
+}
+static int MsDeclarePlugin(TfePlugin *p, const char *json);   // tfe_fixes.c (the settings page's Mods tab)
+static int ApiSettingsDeclare(TfePlugin *self, const char *json)
+{
+    TfePlugin *p = PluginOf(self);
+    if (!p || !json) return 0;
+    AS_PLUGIN(self); int r = MsDeclarePlugin(p, json); END_PLUGIN;
+    return r;
 }
 
 static TfeApi g_api;
@@ -301,6 +324,7 @@ static void ApiFill(void)
     a->Setting = ApiSetting; a->SettingInt = ApiSettingInt; a->SettingPut = ApiSettingPut;
     a->On = ApiOn;
     a->LuaFunction = ApiLuaFunction;   // v56 (interface 2)
+    a->SettingsDeclare = ApiSettingsDeclare;   // v59 (interface 3)
 }
 
 // --- loading --------------------------------------------------------------------------------------------------------

@@ -1,4 +1,4 @@
-// tfe_api.h: the plugin interface of Taffer's Engine (dxgi.dll), version 1.
+// tfe_api.h: the plugin interface of Taffer's Engine (dxgi.dll), version 3.
 //
 // A plugin is a 64-bit DLL in <game>\tfengine\plugins\ that exports
 //
@@ -41,7 +41,7 @@
 
 #include <stddef.h>
 
-#define TFE_API_VERSION 2   // 2: LuaFunction
+#define TFE_API_VERSION 3   // 2: LuaFunction; 3: SettingsDeclare, TFE_EV_SETTING
 
 #ifdef __cplusplus
 extern "C" {
@@ -85,6 +85,10 @@ enum {
     TFE_EV_MENUS = 1,       // the menus are loading their first file: the game is set up, its consoles exist. data: NULL
                             // (a game build where the engine's menu-file hook can't go in has no such event)
     TFE_EV_SHOP_LIST = 2,   // one of the shop's lists was just built (and sorted). data: int * (0 starting gear, 1 cart, 2 wares)
+    TFE_EV_SETTING = 4,     // (version 3) one of the plugin's settings was changed from the menus (the settings page, or a
+                            // page's tfe_call("engine.set", "<plugin>.<key>", value)); already saved. data: const char *, the
+                            // key without the plugin's name. Only the plugin of that name gets it (and a mod of the same name
+                            // shares its settings: tfcoop.kpf's pages change tfcoop.dll's).
 };
 typedef void (*TfeEventFn)(int event, void *data, void *user);
 // A function the menus' Lua calls (version 2): the arguments as text (numbers and booleans as text, nil as NULL). Put the
@@ -188,8 +192,18 @@ typedef struct TfeApi {
     // The menus' Lua reaches it as tfe_call("<plugin>.<name>", ...), e.g. tfe_call("hello.greet", "Garrett") from a page
     // script or a menu/ext/<page>.lua. name: letters, digits, _ and - (no dot). Adding a name again replaces it. 1 = in.
     // (The engine's own: tfe_call("engine.version"), tfe_call("engine.state"), tfe_call("engine.set", key, value),
-    // tfe_call("engine.setting", key).)
+    // tfe_call("engine.setting", key), tfe_call("engine.modsettings").)
     int (*LuaFunction)(TfePlugin *self, const char *name, TfeLuaFn fn, void *user);
+
+    // --- the settings page (version 3) ---
+    // Rows for the settings page's Mods tab, under a heading of the plugin's: JSON text in the form a mod's
+    // tfengine/settings.json has (docs/settings.md), e.g.
+    //     { "title": "Hello", "settings": [ { "key": "loud", "label": "Loud greetings", "type": "onoff", "default": false,
+    //       "help": "Greets in capitals." } ] }
+    // Types: onoff, choice (with "choices"), number (with "min", "max", "step"), and { "heading": "..." } rows. The values are
+    // the plugin's own settings (Setting / SettingInt above); TFE_EV_SETTING says when one changes. Declaring again
+    // replaces the list. 1 = read; 0 = not (the reason is in the plugin's log).
+    int (*SettingsDeclare)(TfePlugin *self, const char *json);
 } TfeApi;
 
 #define TFE_API_HAS(api, field) ((api)->size >= offsetof(TfeApi, field) + sizeof((api)->field))

@@ -1,12 +1,14 @@
 -- Taffer's Engine: the settings page (tfe_settings.rml). It asks dxgi.dll through the Lua bridge (1.3.0 and later):
 -- tfe_call("engine.state") gives the values and which features are in, tfe_call("engine.set", key, value) changes one
--- (written to tfengine.txt and applied at once). The page keeps its own copy and redraws from it.
+-- (written to tfengine.txt and applied at once). The page keeps its own copy and redraws from it. The Mods tab (1.5.0)
+-- shows the settings mods declare in their tfengine/settings.json and plugins through the engine
+-- (tfe_call("engine.modsettings")); they are saved as <mod>.<key>.
 tfe = tfe or {}
 tfe.tab = tfe.tab or "shop"
 tfe.focus_key = nil
 tfe.shown = {}
 
-local TABS = { "shop", "engine", "plugins" }
+local TABS = { "shop", "mods", "engine", "plugins" }
 local PLUGIN_ROWS = 9   -- rows that fit under the heading (708 dp)
 
 local TYPES = {
@@ -69,9 +71,19 @@ local function read_state()
 end
 
 -- a setting changed through the engine; false when it refused (tfe.why says why)
+local function read_mods()
+    if type(tfe_call) ~= "function" then return nil end
+    local src = tfe_call("engine.modsettings")
+    local f = src and load(src, "=engine.modsettings", "t")
+    local ok, ms = false, nil
+    if f then ok, ms = pcall(f) end
+    if ok and type(ms) == "table" and type(ms.owners) == "table" then return ms end
+    return nil
+end
+
 local function set(key, value)
     local r = tfe_call("engine.set", key, tostring(value))
-    if r == "ok" then tfe.why = nil tfe.st = read_state() or tfe.st return true end
+    if r == "ok" then tfe.why = nil tfe.st = read_state() or tfe.st tfe.ms = read_mods() or tfe.ms return true end
     tfe.why = r
     return false
 end
@@ -108,11 +120,55 @@ local function row(key, label, value, changeable)
     end
     inner = inner .. '</tfe_sval>'
     local cls = changeable and "" or ' class="off"'
-    local click = changeable and (' onclick="tfe.cycle(\'' .. key .. '\', 1)"') or ""
+    local click = changeable and (' onclick="tfe.cycle(\'' .. key .. '\', 0)"') or ""
     return '<tfe_srow id="tfe_row_' .. key .. '"' .. cls .. ' onfocus="tfe.set_focus(\'' .. key .. '\')"' .. click .. '>' .. inner .. '</tfe_srow>'
 end
 
 local function onoff(v) return (v == 1 or v == true) and "On" or "Off" end
+
+-- a Mods tab row: its key is "m_<owner>_<row>" (places in tfe.ms)
+local function mod_row(key)
+    local oi, ri = string.match(key or "", "^m_(%d+)_(%d+)$")
+    local ms = tfe.ms
+    if oi == nil or ms == nil then return nil end
+    local o = ms.owners[tonumber(oi)]
+    local r = o ~= nil and o.rows[tonumber(ri)] or nil
+    if r == nil or r.key == nil then return nil end
+    return o, r
+end
+
+local function mod_value_text(r)
+    if r.type == "onoff" then return r.value == "1" and "On" or "Off" end
+    if r.type == "choice" then
+        for _, c in ipairs(r.choices or {}) do if c.value == r.value then return c.label end end
+    end
+    return r.value
+end
+
+local function mods_rows(st)
+    local ms = tfe.ms
+    if ms == nil then
+        return '<tfe_sethead>Mods</tfe_sethead><tfe_note>Mods\' settings need Taffer\'s Engine\'s dxgi.dll 1.5.0 or later in the game folder.</tfe_note>'
+    end
+    if #ms.owners == 0 and (ms.more or 0) == 0 then
+        return '<tfe_sethead>Mods</tfe_sethead><tfe_note>None of the mods that are on in Extras &gt; Mods, and none of the plugins, has settings for this page.</tfe_note>'
+    end
+    local rows = ""
+    for oi, o in ipairs(ms.owners) do
+        rows = rows .. '<tfe_sethead>' .. esc(o.title) .. '</tfe_sethead>'
+        for ri, r in ipairs(o.rows or {}) do
+            if r.heading ~= nil then
+                rows = rows .. '<tfe_sethead class="sub">' .. esc(r.heading) .. '</tfe_sethead>'
+            elseif r.key ~= nil then
+                rows = rows .. row("m_" .. oi .. "_" .. ri, r.label or r.key, mod_value_text(r), st.feat ~= nil and st.feat.lua)
+            end
+        end
+    end
+    if (ms.more or 0) > 0 then
+        rows = rows .. '<tfe_note>' .. esc(ms.more .. " more mods have settings that don't fit on this page.") .. '</tfe_note>'
+    end
+    return rows
+end
 
 function tfe.render()
     local doc = tfe.doc
@@ -145,6 +201,15 @@ function tfe.render()
         if st.feat == nil or not st.feat.lists then
             help = "This game version moved code the shop settings rely on, so they can't be changed until Taffer's Engine is updated."
         elseif tfe.why ~= nil then
+            help = "Not changed: " .. tfe.why
+        elseif st.unsaved then
+            help = "The last change counts until you quit, but it couldn't be saved to the settings file."
+        end
+    elseif tfe.tab == "mods" then
+        rows = mods_rows(st)
+        local _, r = mod_row(tfe.focus_key)
+        help = (r ~= nil and r.help) or (r == nil and "Select a setting to change it.") or ""
+        if tfe.why ~= nil then
             help = "Not changed: " .. tfe.why
         elseif st.unsaved then
             help = "The last change counts until you quit, but it couldn't be saved to the settings file."
@@ -218,6 +283,7 @@ function tfe.on_show(doc)
     tfe.doc = doc
     tfe.shown = {}
     tfe.st = read_state()
+    tfe.ms = read_mods()
     tfe.focus_key = nil
     tfe.render()
     focus_first()
@@ -230,8 +296,8 @@ local function keep_in_view(key)
     local el = doc and key and doc:GetElementById("tfe_row_" .. key)
     if rows == nil or el == nil then return end
     local top, bottom = el.offset_top, el.offset_top + el.offset_height
-    local prev = el.previous_sibling   -- a heading right above the row comes into view with it
-    if prev ~= nil and prev.tag_name == "tfe_sethead" then top = prev.offset_top end
+    local prev = el.previous_sibling   -- the headings right above the row come into view with it
+    while prev ~= nil and prev.tag_name == "tfe_sethead" do top = prev.offset_top prev = prev.previous_sibling end
     local view = rows.client_height
     if top < rows.scroll_top then
         rows.scroll_top = top - 8
@@ -255,16 +321,47 @@ function tfe.set_tab(tab)
     focus_first()
 end
 
+-- dir: -1 / 1 the arrow keys, 0 a click (as 1, but a number goes round from its top to its bottom)
 function tfe.cycle(key, dir)
     local st = tfe.st
-    if st == nil or st.feat == nil or not st.feat.lua or not st.feat.lists then return end
+    if st == nil or st.feat == nil or not st.feat.lua then return end
+    local d = (dir == nil or dir == 0) and 1 or dir
+    if string.sub(key, 1, 2) == "m_" then
+        local o, r = mod_row(key)
+        if r == nil then return end
+        local v
+        if r.type == "onoff" then
+            v = (r.value == "1") and "0" or "1"
+        elseif r.type == "choice" then
+            local list = r.choices or {}
+            if #list < 2 then return end
+            local at = 1
+            for i, c in ipairs(list) do if c.value == r.value then at = i end end
+            v = list[((at - 1 + d) % #list) + 1].value
+        else
+            local lo, hi, step = tonumber(r.min) or 0, tonumber(r.max) or 100, tonumber(r.step) or 1
+            local eps = step * 1e-6
+            hi = lo + math.floor((hi - lo) / step + 1e-6) * step   -- the top value a step reaches
+            local was = tonumber(r.value) or lo
+            local x = was + d * step
+            if x > hi + eps then x = (dir == 0) and lo or hi end
+            if x < lo - eps then x = lo end
+            if math.abs(x - was) < eps then return end
+            v = string.format("%.10g", x)
+        end
+        if not set(o.name .. "." .. r.key, v) then tfe.render() return end
+        thief.sfx_play("tick2")
+        tfe.render()
+        return
+    end
+    if not st.feat.lists then return end
     if key == "shopBoxes" or key == "shopRibbon" or key == "shopSort" then
         local v = (st[key] == 1) and 0 or 1
         if not set(key, v) then tfe.render() return end
     elseif key == "shopRows" then
         local at = 2
         for i, r in ipairs(ROWS) do if r == st.shopRows then at = i end end
-        local to = ((at - 1 + (dir or 1)) % #ROWS) + 1
+        local to = ((at - 1 + d) % #ROWS) + 1
         if not set(key, ROWS[to]) then tfe.render() return end
     elseif key == "shopSortBy" then
         if st.shopSort ~= 1 then return end
@@ -275,7 +372,7 @@ function tfe.cycle(key, dir)
         local list = order_list(st)
         local at = 0
         for i, n in ipairs(list) do if n == name then at = i end end
-        local to = at + (dir or 1)
+        local to = at + d
         if at == 0 or to < 1 or to > #list then return end
         list[at], list[to] = list[to], list[at]
         if not set("shopOrder", table.concat(list, ",")) then tfe.render() return end

@@ -1,7 +1,7 @@
 # etest.ps1: a fast in-game check of Taffer's Engine's menu side, in the test copy (D:\ThiefTest), driven in one go.
 #
 #   etest.ps1 [-Tag t] [-Dll <dxgi.dll>] [-Kpf <tfengine.kpf>] [-Plugins a.dll,b.dll] [-Mods x.kpf,y.kpf] [-NoCoop]
-#             [-Steps main,extras,settings,ribbon,plugins,back] [-Attach] [-Keep]
+#             [-Steps main,extras,settings,ribbon,mods,plugins,back] [-Attach] [-Keep]
 #
 #   Setup (not with -Attach): the dll as the test copy's dxgi.dll, the kpf as its mods\tfengine.kpf, the plugins into its
 #   tfengine\plugins, the test mods into its mods\ (first in mod_path for the run); -NoCoop takes tfcoop out of mod_path for
@@ -20,6 +20,8 @@
 #     ribbon    settings page, Shop tab: Black Market ribbon off and back on, tfengine.txt read after each
 #     scroll    settings page, Shop tab: down past the last row (the rows scroll) and back up
 #     rows      settings page, Shop tab: Shop rows one step right (normal -> compact -> dense -> normal)
+#     mods      settings page -> the Mods tab (1.5.0): its rows; the first one right, two rows down one right, then the
+#               main menu's line from a test mod (tfsettest.kpf in the scratchpad) after the change; tfengine.txt's mod lines
 #     plugins   settings page -> the Plugins tab
 #     back      Esc back to the main menu
 #     shop      main menu -> New Game -> Lord Bafford's Manor -> its shop (no save loaded), then the log's shop lines
@@ -51,6 +53,12 @@ function Setting([string]$key) {   # the value tfengine.txt has for key now (the
     if (-not (Test-Path $TE)) { return '(no tfengine.txt)' }
     $v = '(not set)'; foreach ($l in [IO.File]::ReadAllLines($TE)) { if ($l -match "^\s*$key\s*=\s*(.*?)\s*$") { $v = $Matches[1] } }; return $v
 }
+function ModLines {   # tfengine.txt's <mod>.<key> lines
+    if (-not (Test-Path $TE)) { return '(no tfengine.txt)' }
+    $l = @([IO.File]::ReadAllLines($TE) | Where-Object { $_ -match '^\s*[A-Za-z0-9_-]+\.[^=]+=' }); if ($l.Count) { return ($l -join '; ') } else { return '(none)' }
+}
+$script:tab = 0   # the settings page's tab: 0 Shop, 1 Mods, 2 Engine, 3 Plugins (PgDn goes round)
+function Tab([int]$want) { $d = ($want - $script:tab + 4) % 4; if ($d) { K pgdn $d 400 }; $script:tab = $want }
 function EngineLog { $f = Get-ChildItem "$SG\tfengine_*.log" -ErrorAction SilentlyContinue | Sort-Object LastWriteTime | Select-Object -Last 1; return $f }
 
 function Setup {
@@ -107,21 +115,27 @@ try {
             'extras' { Top 5; K enter 1 1100; Shot extras }   # Continue, New Game, Load Game, Options, Intro, Extras
             'settings' {
                 K down 9 60; K up 1 60                        # the last link is Back; the one above it is Taffer's Engine
-                K enter 1 1100; Shot settings
+                K enter 1 1100; $script:tab = 0; Shot settings
             }
             'ribbon' {
-                K down 1 150; $was = Setting 'shopRibbon'     # the Shop tab: Info boxes, then Black Market ribbon
+                Tab 0; K down 1 150; $was = Setting 'shopRibbon'     # the Shop tab: Info boxes, then Black Market ribbon
                 K right 1 400; $a = Setting 'shopRibbon'; Shot ribbon_changed
                 K right 1 400; $b = Setting 'shopRibbon'
                 "  tfengine.txt shopRibbon: $was -> $a -> $b"
             }
-            'scroll' { K down 14 150; Shot scrolled; K up 14 150; Shot scrolled_back }   # settings page, Shop tab: past the last row and back
+            'scroll' { Tab 0; K down 14 150; Shot scrolled; K up 14 150; Shot scrolled_back }   # settings page, Shop tab: past the last row and back
             'rows' {                                          # settings page, Shop tab: Shop rows one step right (compact -> dense)
-                K up 14 60; K down 2 150; $was = Setting 'shopRows'
+                Tab 0; K up 14 60; K down 2 150; $was = Setting 'shopRows'
                 K right 1 400; "  tfengine.txt shopRows: $was -> $(Setting 'shopRows')"; Shot rows
             }
-            'plugins' { K pgdn 2 400; Shot plugins }
-            'back' { K esc 3 600; Shot back }
+            'mods' {                                          # settings page, Mods tab: rows changed, tfengine.txt read
+                Tab 1; Shot mods; $was = ModLines
+                K right 1 400; K down 2 150; K right 1 400; Shot mods_changed
+                "  tfengine.txt mod lines: $was"
+                "                       -> $(ModLines)"
+            }
+            'plugins' { Tab 3; Shot plugins }
+            'back' { K esc 3 600; Shot back; $L = EngineLog; if ($L) { Select-String -Path $L.FullName -Pattern 'settings: ' | ForEach-Object { '  ' + $_.Line } } }
             'shop' {
                 Top 1; K enter 1 1200                         # New Game (the second item: Continue is first)
                 K up 1 200; K enter 1 900                     # Selected Mission -> the list

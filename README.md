@@ -9,6 +9,7 @@ Fixes and additions for Thief: The Dark Project Remastered that work at the engi
 - **Shop pictures after a scroll.** Shop rows scrolled into view with the mouse wheel get their item pictures.
 - **A sorted shop that mods add to.** The shop's lists are sorted by type (arrows, bombs and thrown tools, potions, tools, maps and notes, everything else), then by price (or, as a setting, in the order the campaign first offers each item). Black Market offers come right after the regular item. Mods place their own items, and add types, Black Market stand-ins and info boxes, in `tfengine/shop.json` ([docs/shop.md](docs/shop.md)).
 - **A Lua bridge for the menus.** Menu pages call `tfe_call(name, ...)` to ask the engine or a plugin for something; the settings page works this way.
+- **Settings for mods.** A mod lists its settings in `tfengine/settings.json` and they appear on the settings page's Mods tab; the engine saves them, and the mod's scripts and pages read them ([docs/settings.md](docs/settings.md)). Plugins declare theirs the same way.
 - **Menu pages from every mod.** The game never reads menu pages from mods. With the engine, any mod that is on in Extras > Mods can replace a menu file, every mod's `modscript.lua` runs (the game's hook for mods had room for one), and a mod can add to a page with `menu/ext/<page>.lua` instead of replacing it. See [docs/menu-mods.md](docs/menu-mods.md).
 - **Plugins.** Other native mods load as plugins (DLLs in `tfengine\plugins` in the game folder) instead of each needing its own `dxgi.dll`, and can hook the same game functions without breaking each other. Taffer's Co-op is one. See [Plugins](#plugins).
 - **With Taffer's Engine enabled in Extras > Mods:** Taffer's Economy's saved gold and the fence's cuts sit in boxes beside Cash instead of in your starting gear, Black Market offers carry a ribbon, and Extras > Taffer's Engine has a settings page.
@@ -27,7 +28,7 @@ To remove it, delete `dxgi.dll`, the `tfengine` folder and `mods\tfengine.kpf` (
 
 A plugin is a 64-bit DLL written for Taffer's Engine, placed in `tfengine\plugins` in the game folder. The engine loads plugins when the game starts, before the game's own code runs. The settings page's Plugins tab lists them. A DLL in that folder that doesn't export `TfePluginLoad` is never loaded. A plugin runs with the same rights as the game, so install only plugins from people you trust. To remove one, delete its DLL.
 
-For modders: [docs/plugins.md](docs/plugins.md) explains how to write one, [tfe_api.h](tfe_api.h) is the interface (version 1), and [examples/hello](examples/hello/hello.c) is a small working plugin.
+For modders: [docs/plugins.md](docs/plugins.md) explains how to write one, [tfe_api.h](tfe_api.h) is the interface (version 3), and [examples/hello](examples/hello/hello.c) is a small working plugin.
 
 ## About dxgi.dll
 
@@ -51,7 +52,7 @@ Windows loads a `dxgi.dll` from the game folder into the game in place of its ow
 - `tfe_main.c`: the `dxgi.dll` (start-up).
 - `tfe_core.c`: the exports, logs, settings, the address resolver's use, code patching and the shared hooks, the game's services and console commands.
 - `tfe_api.h`, `tfe_plugins.c`: the plugin interface and the loader; `docs/plugins.md`, `examples/hello/`.
-- `docs/menu-mods.md`: menu pages, modscript.lua and page extensions in a kpf mod; `docs/shop.md`: a mod's place in the shop (tfengine/shop.json).
+- `docs/menu-mods.md`: menu pages, modscript.lua and page extensions in a kpf mod; `docs/shop.md`: a mod's place in the shop (tfengine/shop.json); `docs/settings.md`: a mod's settings (tfengine/settings.json).
 - `tfe_fixes.c`: the fixes and features above, and the menu-file route that reads `tfengine.kpf`'s pages.
 - `tfe_sigs.c`, `tfe_sigs.h`, `sigs/`: the game addresses by byte pattern.
 - `tfengine/`: the mod's files (menu pages, the ribbon picture and the Mods-page picture with their sources in `art_src/`).
