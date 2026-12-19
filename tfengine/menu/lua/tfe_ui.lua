@@ -42,6 +42,16 @@ end
 -- mods' (each { id, after }), in mod-list order. Returns list with them in.
 function U.place(list, add)
     local function index(id) for i, t in ipairs(list) do if t.id == id then return i end end return nil end
+    -- (review) placed after a, directly or through entries placed after it (a chain stays together, whatever the order)
+    local function follows(t, a)
+        for _ = 1, 64 do
+            if t == nil or t.anchor == nil then return false end
+            if t.anchor == a then return true end
+            local j = index(t.anchor)
+            t = j and list[j] or nil
+        end
+        return false
+    end
     local pending, progress = {}, true
     for _, e in ipairs(add) do pending[#pending + 1] = e end
     while progress and #pending > 0 do
@@ -51,7 +61,7 @@ function U.place(list, add)
             local a = (e.after ~= nil and e.after ~= "") and e.after or nil
             local i = a and index(a) or nil
             if i ~= nil then
-                while list[i + 1] ~= nil and list[i + 1].anchor == a do i = i + 1 end
+                while list[i + 1] ~= nil and follows(list[i + 1], a) do i = i + 1 end
                 e.anchor = a
                 table.insert(list, i + 1, e)
                 progress = true
@@ -84,6 +94,7 @@ end
 --       width = 773,                  -- the row's width (dp), as the stylesheet places it
 --       tabs = { { label = "..." }, ... },
 --       current = 2,                  -- the tab of this page (shown pressed, kept in view), or nil
+--       current_live = false,         -- true: the current plate can still be clicked (a page opened from that tab)
 --       pick = function(i, tab) end,  -- a plate clicked (the sound is played already)
 --   })
 -- Returns the bar element. tfe_ui.tabs_step(id, dir) moves to the tab before / after current (the gamepad's bumpers).
@@ -139,7 +150,7 @@ function U.tabs_draw(id)
     end
     for i = b.offset + 1, math.min(n, b.offset + k) do
         rml[#rml + 1] = string.format('<tfe_tab class="%s" onclick="tfe_ui.tabs_pick(\'%s\', %d)"><span>%s</span></tfe_tab>',
-            i == b.current and "tfe_cur" or "", id, i, U.esc(b.tabs[i].label or ""))
+            i == b.current and (b.current_live and "tfe_cur tfe_live" or "tfe_cur") or "", id, i, U.esc(b.tabs[i].label or ""))
     end
     if scrolls then
         rml[#rml + 1] = string.format('<tfe_tabarrow class="right%s" onclick="tfe_ui.tabs_scroll(\'%s\', 1)"><tfe_tabicon /></tfe_tabarrow>',
@@ -158,10 +169,11 @@ function U.tabs_draw(id)
 end
 
 function U.tabs(doc, parent, o)
-    local id = o.id or "tfe_tabs"
+    local id = string.gsub(tostring(o.id or "tfe_tabs"), "[^%w_]", "_")   -- (review) it goes into the plates' onclick
     local b = U.bars[id] or { offset = 0 }
     U.bars[id] = b
     b.doc, b.look, b.width, b.tabs, b.current, b.pick = doc, o.look or "pause", o.width or 538, o.tabs or {}, o.current, o.pick
+    b.current_live = o.current_live and true or false
     local el = doc:GetElementById(id)
     if el == nil then el = U.add(doc, parent, "tfe_tabbar", id) end
     if el == nil then return nil end
@@ -213,14 +225,16 @@ end
 -- buttons of that menu. The game's buttons are known by what they open (their onclick): "after" names one of them, or
 -- another entry (<mod>.<key>); without it, an entry goes before the menu's last button (Quit, Back, End Game). An entry
 -- with "hide" takes one of the game's buttons away (and leaves room for another entry).
+-- slots: the buttons the column holds (main_items 956dp of 112dp tiles; sim_left 815dp of 84dp with 22dp gaps); ends: the
+-- top and bottom tiles have their own pictures (classes first / last), set again here (main.lua does it on show itself)
 U.MENUS = U.MENUS or {
-    main = { box = "main_items", tag = "main_link", room = 3, buttons = {
+    main = { box = "main_items", tag = "main_link", slots = 8, buttons = {
         { "continue", "continue_click" }, { "newGame", "mission_new.rml" }, { "loadGame", "load_game.rml" },
         { "options", "push_options_menu" }, { "intro", "thief.intro" }, { "extras", "main_extras.rml" }, { "quit", "dialog_quit" } } },
-    extras = { box = "main_items", tag = "main_link", room = 4, buttons = {
+    extras = { box = "main_items", tag = "main_link", slots = 8, ends = true, buttons = {
         { "vault", "vault_folder" }, { "mods", "mods.rml" }, { "achievements", "achievements.rml" },
         { "credits", "credits.rml" }, { "back", "pop_menu" } } },
-    pause = { box = "sim_left", tag = "sim_button", class = "nav_auto", room = 1, buttons = {
+    pause = { box = "sim_left", tag = "sim_button", class = "nav_auto", slots = 7, buttons = {
         { "continue", "pop_or_continue" }, { "saveGame", "save_game.rml" }, { "loadGame", "load_game.rml" },
         { "options", "push_options_menu" }, { "restart", "dialog_restart" }, { "endGame", "dialog_end" } } },
 }
@@ -265,14 +279,15 @@ function U.entries_put(doc, menu)
             end
         end
     end
-    local room = M.room + hidden
+    -- the room left: every game button counted (Continue's data-if may hide it only after this), less those hidden here
+    local room = math.max(0, M.slots - (#game - hidden))
     if #add > room then
         local names = {}
         for i = room + 1, #add do names[#names + 1] = add[i].id end
         print("tfe_ui: only " .. room .. " more buttons fit in the " .. menu .. " menu - left out: " .. table.concat(names, ", "))
         for i = #add, room + 1, -1 do table.remove(add, i) end
     end
-    if #add == 0 then return end
+    if #add == 0 then U.ends(box, M); return end
     -- each one after the button or entry before it in the merged order
     local order = U.place(game, add)
     local prev = nil
@@ -280,7 +295,7 @@ function U.entries_put(doc, menu)
         if els[e.id] ~= nil then
             prev = els[e.id]
         elseif prev ~= nil then
-            local id = "tfe_entry_" .. string.gsub(e.id, "[^%w_]", "_")
+            local id = "tfe_entry_" .. string.gsub(e.id, "[^%w]", function(c) return string.format("_%02x", string.byte(c)) end)   -- (review) one id per entry
             local el = doc:GetElementById(id)
             if el == nil then
                 local holder, nxt = doc:CreateElement(M.tag), prev.next_sibling
@@ -297,4 +312,16 @@ function U.entries_put(doc, menu)
             if el ~= nil then els[e.id] = el; prev = el end
         end
     end
+    U.ends(box, M)
+end
+
+-- the column's top and bottom tiles: classes first / last on the first and last button shown (menus with ends)
+function U.ends(box, M)
+    if not M.ends then return end
+    local shown = {}
+    for _, el in ipairs(box:GetElementsByTagName(M.tag)) do
+        el:SetClass("first", false); el:SetClass("last", false)
+        if not el:IsClassSet("tfe_hidden") and el.style.display ~= "none" then shown[#shown + 1] = el end
+    end
+    if #shown > 0 then shown[1]:SetClass("first", true); shown[#shown]:SetClass("last", true) end
 end

@@ -21,6 +21,7 @@ tfe_ui.tabs(document, parent, {
     width = 773,                      -- the bar's width in dp (place the bar with your stylesheet: tfe_tabbar#mymod_tabs)
     tabs = { { label = "Notes" }, { label = "Lore" } },   -- anything else in a tab is yours
     current = 1,                      -- the tab shown pressed (kept in view), or nil
+    current_live = false,             -- true: the pressed plate can still be clicked (a page opened from that tab)
     pick = function(i, tab) ... end,  -- a plate clicked; the click sound is played already
 })
 tfe_ui.tabs_step("mymod_tabs", 1)     -- the next tab (-1: the one before), as a pick: for PgUp / PgDn and the bumpers

@@ -757,3 +757,22 @@ hidden, an Extras button to a page on its own template):
   warnings (each file sets its language's id again, to the same value).
 - Not tried: clicking a plate (tg clicks only the window's centre), the gamepad's bumpers, 4:3, a plugin's
   MenuDeclare in the game (offline only).
+
+Subagent review (three reviewers: the engine's C, the menus' Lua and stylesheets, Tweaks' gem builder and co-op). Fixed:
+- C: the page's chain line is written in parts (a long key and chain could cut `</script>` off); the chain is followed
+  up to 8 templates (4 mods' on two of the game's is 6; it stopped at 5); a plain page the engine can't serve (no handle
+  slot) goes back to the game's own; a mod switched off mid-session has its template extensions served empty (RmlUi keeps
+  the template's links for the session: no error on every page); tabs' and entries' fields have to be text (`"page": 5`
+  counted as no page); `MenuDeclare("{}")` clears a plugin's lists; the old page blocks after v74's, which could no
+  longer run, and EmExtended removed (their log line of whose extensions moved into the v74 block).
+- Lua: the room for entries is counted from the columns (main_items 956dp of 112dp tiles = 8, sim_left 7) less the game's
+  buttons on the page and plus those hidden: 1 on the main menu, 3 in Extras, 1 in the pause menu (was 3 / 4 / 1: more
+  squashed every tile); Extras' first / last tile classes set again after entries (main.lua does it on show itself, Extras
+  has nothing); `U.place` keeps a chain together (an entry after another mod's entry stayed behind a third one placed
+  after the same game button, by mod order; checked in plain Lua for three orders); on a page opened from a mod's Options
+  tab, no Revert either; there, and on key bindings / video mode, the tab they came from can still be clicked
+  (`current_live`, `tfe_tab.tfe_cur.tfe_live`); a bar's id kept to letters, digits and `_` (it goes into onclick); entry
+  element ids encode other characters (my-mod and my_mod were one).
+- Offline test 29/29 (new: a field not text, `{}` clearing, a long page key's chain line).
+- Left: indices from the mod list can name another mod for one call if cam_mod.ini is rewritten mid-call (harmless);
+  a game page whose body the engine can't read gets no template handlers (logged).

@@ -214,7 +214,7 @@ typedef struct TfeApi {
     //       "entries": [ { "menu": "pause", "key": "greet", "label": "Greet", "lua": "tfe_call('hello.greet')" },
     //                    { "menu": "main", "hide": "intro" } ] }
     // The pages are menu files, so they come from a mod: the plugin's own (a kpf of its name) or any enabled one. "when"
-    // reads the plugin's own settings (@self.<key>). Declaring again replaces the lists. 1 = read; 0 = not (the reason is
+    // reads the plugin's own settings (@self.<key>). Declaring again replaces the lists ({} clears them). 1 = read; 0 = not (the reason is
     // in the plugin's log).
     int (*MenuDeclare)(TfePlugin *self, const char *json);
 } TfeApi;

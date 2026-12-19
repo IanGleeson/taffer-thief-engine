@@ -32,6 +32,11 @@ tfe_tab.tfe_cur {
     pointer-events: none;
 }
 
+/* the current tab on a page opened from it (key bindings, a mod's sub-page): a click goes back to the tab's page */
+tfe_tab.tfe_cur.tfe_live {
+    pointer-events: auto;
+}
+
 tfe_tabarrow {
     display: block;
     flex: 0 0 auto;

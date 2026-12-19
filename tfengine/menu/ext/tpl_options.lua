@@ -50,8 +50,15 @@ function O.show(doc)
     if win == nil then return end
     local list, raw = O.list()
     local cur = page_now()
-    -- a mod's own page: none of the game's Revert (it reverts the game's tab shown last), even while its tab is hidden
-    O.mine = mod_page(raw, cur)
+    -- the tab of this page; a page pushed from a tab (key bindings, video mode, a mod's own sub-page) shows the tab it came
+    -- from, and its plate can still be clicked to go back to that tab's page
+    local at = nil
+    for i, e in ipairs(list) do if string.lower(e.page) == cur then at = i end end
+    if at ~= nil then O.last = list[at].id end
+    -- a mod's page, or one opened from a mod's tab: none of the game's Revert (it reverts the game's tab shown last)
+    local from_mod = false
+    if at == nil and O.last ~= nil then for _, e in ipairs(raw) do if e.id == O.last then from_mod = true end end end
+    O.mine = mod_page(raw, cur) or (from_mod and { id = O.last }) or nil
     doc:SetClass("tfe_tabpage", O.mine ~= nil)
     local bar = doc:GetElementById(O.BAR)
     if #list <= 4 then   -- only the game's own: its painted tabs
@@ -60,13 +67,10 @@ function O.show(doc)
         if bar ~= nil and bar.parent_node ~= nil then bar.parent_node:RemoveChild(bar) end
         return
     end
-    -- the tab of this page; a page pushed from a tab (key bindings, video mode) shows the tab it came from
-    local at = nil
-    for i, e in ipairs(list) do if string.lower(e.page) == cur then at = i end end
-    if at ~= nil then O.last = list[at].id end
+    local own = at ~= nil
     local from = O.last or thief_options_menu
     if at == nil then for i, e in ipairs(list) do if e.id == from then at = i end end end
-    U.tabs(doc, win, { id = O.BAR, look = "options", width = O.WIDTH, tabs = list, current = at,
+    U.tabs(doc, win, { id = O.BAR, look = "options", width = O.WIDTH, tabs = list, current = at, current_live = not own,
         pick = function(i, t) options.menu(t.page) end })
     win:SetClass("tfe_tabs_on", true)
     O.on = true

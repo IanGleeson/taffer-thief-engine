@@ -2025,8 +2025,7 @@ static int EmInject(EmBuf *b, const char *src, size_t n, const char *key, const 
     _snprintf_s(line, sizeof line, _TRUNCATE, "<script src=\"tfe_ext/_tfe/%s.lua\"></script>\n", key);   // the helper, this page's handlers cleared
     EmPuts(b, line);
     // v74: the templates it's built on, for their extensions' handlers ("" none)
-    _snprintf_s(line, sizeof line, _TRUNCATE, "<script>tfe_ext.tpls[\"%s\"] = { %s }</script>\n", key, chain ? chain : "");
-    EmPuts(b, line);
+    EmPuts(b, "<script>tfe_ext.tpls[\""); EmPuts(b, key); EmPuts(b, "\"] = { "); EmPuts(b, chain ? chain : ""); EmPuts(b, " }</script>\n");   // (review) in parts: never cut
     for (int i = 0; i < k; i++) {
         _snprintf_s(line, sizeof line, _TRUNCATE, "<script src=\"tfe_ext/%s/%s.lua\"></script>\n", g_emMod[mods[i]], key);
         EmPuts(b, line);
@@ -2068,13 +2067,6 @@ static uintptr_t EmExtendedText(char *t, size_t n, const char *key, const int *m
     }
     free(t);
     return EmServeBuf(&b);
-}
-static uintptr_t EmExtended(void *self, uintptr_t h, const char *key, const int *mods, int k, const int *css, int kc)   // h's page with the extensions
-{
-    size_t n = 0;
-    char *t = EmSlurp(self, h, &n);
-    if (!t) { Log("ERROR menu files: %s.rml couldn't be read for its extensions", key); return 0; }
-    return EmExtendedText(t, n, key, mods, k, css, kc, NULL);
 }
 // v71 (1.8.0): a template's own body onload / onshow wins over a page's (a page using template="sim" never ran the onshow the
 // engine adds to its body: the pause menu's pages and Options' lost the extensions' "show", Options' their "load" too).
@@ -2196,9 +2188,9 @@ static int TplFind(void *self, const char *name, size_t len, int depth)
 // a template's chain as Lua strings, outermost first ("\"tpl_menu\", \"tpl_sim\""); *has: one of them has extensions
 static void TplChainText(int t, char *out, size_t on, int *has)
 {
-    int ch[5], n = 0;
+    int ch[8], n = 0;   // (review) up to 4 mods' templates on two of the game's: 6
     *has = 0;
-    for (int i = t; i >= 0 && n < 5; i = g_tpl[i].parent) {
+    for (int i = t; i >= 0 && n < 8; i = g_tpl[i].parent) {
         ch[n++] = i;
         if (g_tpl[i].luaN || g_tpl[i].cssN) *has = 1;
     }
@@ -2275,6 +2267,16 @@ static uintptr_t EmTemplate(void *self, uintptr_t h, const char *rel)
 // menu/tfe_ext/_tfe/<page>.lua (the helper, then that page's handlers cleared) or menu/tfe_ext/<mod>/<page>.lua (that mod's
 // menu/ext/<page>.lua, run in a function under pcall between tfe_ext.begin and finish: an error in it is printed and
 // doesn't leave begin's page set, and a file ending in return still loads)
+// (review) a template's head keeps its extensions' links for the session (RmlUi caches templates): a mod switched off since
+// has its scripts and stylesheets served empty, so its handlers are simply not there (no error on every page)
+static uintptr_t EmExtGone(const char *rest)
+{
+    if (g_emLogged < 60) { g_emLogged++; Log("menu files: tfe_ext/%s: that mod (or its file) isn't there now - served empty", rest); }
+    char *e = (char *)malloc(1);
+    if (!e) return 0;
+    e[0] = 0;
+    return EmServe(e, 0);
+}
 static uintptr_t EmExtFile(void *self, const char *rest)
 {
     const char *sl = strchr(rest, '/');
@@ -2285,11 +2287,12 @@ static uintptr_t EmExtFile(void *self, const char *rest)
         if (cl == 0 || cl >= sizeof ck) return 0;
         memcpy(ck, sl + 1, cl); ck[cl] = 0;
         int cm = EmModFind(rest, (size_t)(sl - rest));
-        if (cm < 0 || !EmNameOk(ck)) return 0;
+        if (!EmNameOk(ck)) return 0;
+        if (cm < 0) return EmExtGone(rest);
         _snprintf_s(crel, sizeof crel, _TRUNCATE, "menu/ext/%s.rcss", ck);
         uintptr_t ch = EmModOpen(self, cm, crel);
         size_t cn = 0; char *ct = ch ? EmSlurp(self, ch, &cn) : NULL;
-        if (!ct) return 0;
+        if (!ct) return EmExtGone(rest);
         // "/mods/@self/" becomes the mod's own folder: a picture's path in a stylesheet is read as it is by the texture
         // loader, and a mod is mounted under its kpf's name, or a Steam Workshop item's number
         static const char SELF[] = "/mods/@self/";
@@ -2318,12 +2321,12 @@ static uintptr_t EmExtFile(void *self, const char *rest)
         return EmServeBuf(&b);
     }
     int m = EmModFind(rest, (size_t)(sl - rest));
-    if (m < 0) return 0;
+    if (m < 0) return EmExtGone(rest);
     char rel[128];
     _snprintf_s(rel, sizeof rel, _TRUNCATE, "menu/ext/%s.lua", key);
     uintptr_t h = EmModOpen(self, m, rel);
     size_t n = 0; char *t = h ? EmSlurp(self, h, &n) : NULL;
-    if (!t) return 0;
+    if (!t) return EmExtGone(rest);
     // same first line as the mod's: its line numbers stay
     _snprintf_s(line, sizeof line, _TRUNCATE, "tfe_ext.begin(\"%s\", \"%s\") local tfe_ok_, tfe_err_ = pcall(function(...) ", g_emMod[m], key);
     EmPuts(&b, line);
@@ -2633,29 +2636,25 @@ static uintptr_t EmOpenWrap(void *self, const void *str)   // game thread (RmlUi
             char *tt = EmSlurp(self, h, &tn);   // h is used up
             if (!tt) return from >= 0 ? EmModOpen(self, from, rel) : g_emNext(self, str);   // (couldn't read it: as it is)
             int ti = TplOfPage(self, tt, tn), has = 0;
-            char chain[320] = "";
+            char chain[512] = "";
             if (ti >= 0) TplChainText(ti, chain, sizeof chain, &has);
+            // a page that had extensions earlier this session, served without any now (their mods switched off), still gets
+            // the helper (v71): its handlers are reset, and a template's call (tfe_ext.fire_tpl) doesn't run the old ones
             int seen = EmExtSeen(key, k || kc || has);
-            if (!(k || kc || has || seen)) return EmServe(tt, tn);
-            if ((k || kc) && g_emLogged < 60) { g_emLogged++; Log("menu files: %s with its page extensions (%d scripts, %d stylesheets) on template chain %s", rel, k, kc, chain[0] ? chain : "none"); }
+            if (!(k || kc || has || seen)) {
+                uintptr_t ph = EmServe(tt, tn);   // (takes tt)
+                return ph ? ph : (from >= 0 ? EmModOpen(self, from, rel) : g_emNext(self, str));   // (review) no slot: the game's own
+            }
+            if ((k || kc) && g_emLogged < 60) {
+                char who[512] = "", whoc[512] = "";
+                for (int i = 0; i < k; i++) { if (i) strncat_s(who, sizeof who, ", ", _TRUNCATE); strncat_s(who, sizeof who, g_emMod[ext[i]], _TRUNCATE); }
+                for (int i = 0; i < kc; i++) { if (i) strncat_s(whoc, sizeof whoc, ", ", _TRUNCATE); strncat_s(whoc, sizeof whoc, g_emMod[css[i]], _TRUNCATE); }
+                g_emLogged++;
+                Log("menu files: %s with the extensions of %s (run in that order)%s%s, on template chain %s", rel, k ? who : "none", kc ? ", stylesheets of " : "", whoc, chain[0] ? chain : "none");
+            }
             uintptr_t eh = EmExtendedText(tt, tn, key, ext, k, css, kc, has ? chain : "");
             return eh ? eh : (from >= 0 ? EmModOpen(self, from, rel) : g_emNext(self, str));
         }
-    }
-    // v71 (review): a page that had extensions earlier this session, served without any now (their mods switched off), still
-    // gets the helper: its handlers are reset, and a template's call (tfe_ext.fire_tpl) doesn't run the old ones
-    int had = isPage && EmExtSeen(key, k || kc);
-    if (h && !k && !kc && had) {
-        uintptr_t eh = EmExtended(self, h, key, ext, 0, css, 0);
-        h = eh ? eh : (from >= 0 ? EmModOpen(self, from, rel) : g_emNext(self, str));
-    }
-    if (h && (k || kc)) {
-        char who[512] = "", whoc[512] = "";
-        for (int i = 0; i < k; i++) { if (i) strncat_s(who, sizeof who, ", ", _TRUNCATE); strncat_s(who, sizeof who, g_emMod[ext[i]], _TRUNCATE); }
-        for (int i = 0; i < kc; i++) { if (i) strncat_s(whoc, sizeof whoc, ", ", _TRUNCATE); strncat_s(whoc, sizeof whoc, g_emMod[css[i]], _TRUNCATE); }
-        if (g_emLogged < 60) { g_emLogged++; Log("menu files: %s with the extensions of %s (run in that order)%s%s", rel, k ? who : "none", kc ? ", stylesheets of " : "", whoc); }
-        h = EmExtended(self, h, key, ext, k, css, kc);
-        if (!h) h = from >= 0 ? EmModOpen(self, from, rel) : g_emNext(self, str);   // (review) couldn't be read: the page as it is
     }
     return h;
 }
@@ -3643,6 +3642,14 @@ static int MenuPageThere(void *self, const char *owner, int m, const char *page)
     EmCloseWrap(self, (void *)h);
     return 1;
 }
+// (review) the first of keys that a row has but not as text ("menu": 5 would otherwise count as no "menu"), NULL: none
+static const char *MenuNotText(JVal *a, const char *const *keys)
+{
+    for (; *keys; keys++) { JVal *v = JGet(a, *keys); if (v && v->type != 's') return *keys; }
+    return NULL;
+}
+static const char *const TAB_KEYS[] = { "menu", "key", "label", "page", "frame", "after", "when", NULL };
+static const char *const ENT_KEYS[] = { "menu", "key", "label", "after", "when", "page", "dialog", "lua", "hide", NULL };
 static void MenuTabRows(void *self, const char *owner, int m, JVal *list, const char *file, int *dropped)
 {
     int row = 0;
@@ -3651,6 +3658,8 @@ static void MenuTabRows(void *self, const char *owner, int m, JVal *list, const 
         const char *page = a->type == 'o' ? JStrOf(a, "page") : NULL, *frame = a->type == 'o' ? JStrOf(a, "frame") : NULL;
         const char *after = a->type == 'o' ? JStrOf(a, "after") : NULL, *when = a->type == 'o' ? JStrOf(a, "when") : NULL;
         const char *menu = a->type == 'o' ? JStrOf(a, "menu") : NULL;
+        const char *nt = a->type == 'o' ? MenuNotText(a, TAB_KEYS) : NULL;
+        if (nt) { Log("ERROR tabs: %s's %s: tab %d: \"%s\" is text in quotes - left out", owner, file, row + 1, nt); continue; }
         if (menu && !MsKeyOk(menu)) { Log("ERROR tabs: %s's %s: tab %d: \"menu\" is a name such as \"pause\" or \"options\" - left out", owner, file, row + 1); continue; }
         if (!key || !MsKeyOk(key)) { Log("ERROR tabs: %s's %s: tab %d needs a \"key\" (letters, digits, _ - ., at most 48) - left out", owner, file, row + 1); continue; }
         if (!page || !TabPageOk(page)) { Log("ERROR tabs: %s.%s: \"page\" must be a page directly under menu/, such as \"%s_%s.rml\" - left out", owner, key, owner, key); continue; }
@@ -3685,6 +3694,8 @@ static void MenuEntRows(const char *owner, JVal *list, const char *file, int *dr
         const char *when = a->type == 'o' ? JStrOf(a, "when") : NULL;
         const char *page = a->type == 'o' ? JStrOf(a, "page") : NULL, *dialog = a->type == 'o' ? JStrOf(a, "dialog") : NULL;
         const char *lua = a->type == 'o' ? JStrOf(a, "lua") : NULL, *hide = a->type == 'o' ? JStrOf(a, "hide") : NULL;
+        const char *nt = a->type == 'o' ? MenuNotText(a, ENT_KEYS) : NULL;
+        if (nt) { Log("ERROR entries: %s's %s: entry %d: \"%s\" is text in quotes - left out", owner, file, row + 1, nt); continue; }
         char hkey[56];
         if (hide && MsKeyOk(hide) && !key) { _snprintf_s(hkey, sizeof hkey, _TRUNCATE, "hide-%s", hide); key = hkey; }   // a hide needs no key
         if (!menu || !MsKeyOk(menu) || !key || !MsKeyOk(key)) { Log("ERROR entries: %s's %s: entry %d needs a \"menu\" (main, extras, pause) and a \"key\" - left out", owner, file, row + 1); continue; }
@@ -3723,7 +3734,7 @@ static int MenuParse(void *self, const char *owner, int m, const char *t, size_t
     if (!j.err && (!root || root->type != 'o')) j.err = "not an object { ... }";
     JVal *tl = !j.err && (want & 1) ? JGet(root, "tabs") : NULL, *el = !j.err && (want & 2) ? JGet(root, "entries") : NULL;
     if (!j.err && ((tl && tl->type != 'a') || (el && el->type != 'a'))) j.err = "\"tabs\" and \"entries\" are lists [ ... ]";
-    if (!j.err && (((need & 1) && !tl) || ((need & 2) && !el) || (!tl && !el))) j.err = (want & 1) && !(want & 2) ? "no \"tabs\" list" : (want & 2) && !(want & 1) ? "no \"entries\" list" : "no \"tabs\" or \"entries\" list";
+    if (!j.err && (((need & 1) && !tl) || ((need & 2) && !el))) j.err = (want & 1) && !(want & 2) ? "no \"tabs\" list" : (want & 2) && !(want & 1) ? "no \"entries\" list" : "no \"tabs\" or \"entries\" list";
     int ok = !j.err;
     if (!ok) Log("ERROR menus: %s's %s: %s (line %d) - left out", owner, file, j.err, j.line);
     else {
@@ -3782,8 +3793,9 @@ static int MenuDeclarePlugin(TfePlugin *p, const char *json)
     JVal *root = JParse(&j, 0);
     if (root && !j.err) { JWs(&j); if (j.p < j.end) j.err = "text after the end"; }
     JVal *tl = root && !j.err ? JGet(root, "tabs") : NULL, *el = root && !j.err ? JGet(root, "entries") : NULL;
-    int ok = root && !j.err && root->type == 'o' && (tl || el) && (!tl || tl->type == 'a') && (!el || el->type == 'a');
-    if (!ok) Log("ERROR menus: %s (line %d) - not read", j.err ? j.err : !root || root->type != 'o' ? "not an object { ... }" : "no \"tabs\": [ ... ] or \"entries\": [ ... ] list", j.line);
+    // (review) neither list ({}) clears the plugin's; one that isn't a list is refused (the old declaration kept)
+    int ok = root && !j.err && root->type == 'o' && (!tl || tl->type == 'a') && (!el || el->type == 'a');
+    if (!ok) Log("ERROR menus: %s (line %d) - not read, the plugin's lists as they were", j.err ? j.err : !root || root->type != 'o' ? "not an object { ... }" : "\"tabs\" and \"entries\" are lists [ ... ]", j.line);
     free(j.arena);
     char *copy = ok ? _strdup(json) : NULL;
     if (!copy) return 0;

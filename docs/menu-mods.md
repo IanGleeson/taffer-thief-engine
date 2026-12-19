@@ -137,7 +137,7 @@ A plugin lists tabs too, with `api->MenuDeclare` ([plugins.md](plugins.md)); its
 - Or `hide`: one of the game's buttons of that menu taken away (names below). It needs no `key` or `label`, takes a `when`, and leaves room for one more entry.
 - `after`: the button yours follows. The game's buttons: main `continue`, `newGame`, `loadGame`, `options`, `intro`, `extras`, `quit`; extras `vault`, `mods`, `achievements`, `credits`, `back`; pause `continue`, `saveGame`, `loadGame`, `options`, `restart`, `endGame`. Or another mod's `<mod>.<key>`. Without it, before the menu's last button.
 - `when`: as for tabs.
-- Room: 3 more buttons on the main menu, 4 in Extras, 1 in the pause menu's column (its six fill it), and one more for each game button hidden. Past that, entries are left out (a line in the log names them).
+- Room: the columns hold 8 buttons (main menu, Extras) and 7 (the pause menu), counting the game's own: 1 more on the main menu (its seven with Continue; Taffer's Co-op's button takes it), 3 in Extras, 1 in the pause menu, and one more for each game button hidden. Past that, entries are left out (a line in the log names them). Fields are text in quotes; a row with a field of another kind is left out, with a log line.
 
 Taffer's Engine's own "Taffer's Engine" link in Extras and Taffer's Co-op's "Co-op" button are menu entries. A plugin adds entries with `api->MenuDeclare` ([plugins.md](plugins.md)).
 
