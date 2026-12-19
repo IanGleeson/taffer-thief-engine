@@ -42,8 +42,10 @@ WHAT IT DOES
   Buttons:
     - Mods can add buttons to the main menu, Extras and the pause menu
       (Taffer's Co-op's Co-op button, and this mod's own link in Extras),
-      or take one of the game's away. Needs the dxgi.dll from Taffer's
-      Engine 1.9.0.
+      or take one of the game's away. When there are more than fit,
+      arrows beside the column turn its pages (Left / Right, or the
+      gamepad's bumpers in the main menu and Extras). Needs the dxgi.dll
+      from Taffer's Engine 1.9.0.
 
   Extras > Taffer's Engine, the settings page:
     Mods    - the settings mods and plugins put here, under each mod's

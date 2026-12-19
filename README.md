@@ -15,6 +15,9 @@ Fixes and additions for Thief: The Dark Project Remastered that work at the engi
 - **Settings for mods.** A mod lists its settings in `tfengine/settings.json` and they appear on the settings page's Mods tab; the engine saves them, and the mod's scripts and pages read them ([docs/settings.md](docs/settings.md)). Plugins declare theirs the same way.
 - **Map pages in any order.** A mod's script can list a map page anywhere among the mission's pages and hide others (mission quest values; [docs/menu-mods.md](docs/menu-mods.md)): the game showed only its first-to-last run, so new pages could only go at either end.
 - **Menu pages from every mod.** The game never reads menu pages from mods. With the engine, any mod that is on in Extras > Mods can replace a menu file, every mod's `modscript.lua` runs (the game's hook for mods had room for one), and a mod can add to a page with `menu/ext/<page>.lua` instead of replacing it. See [docs/menu-mods.md](docs/menu-mods.md).
+- **Tabs and buttons for mods.** A mod adds tabs beside the pause menu's Objectives and Map and beside Options' Game, Controls, Video and Audio (`tfengine/tabs.json`), drawn with plates cut from the game's own frame art, and buttons to the main menu, Extras and the pause menu (`tfengine/menu_entries.json`), or takes one of the game's away. When more buttons than fit, arrows beside the column turn its pages ([docs/menu-mods.md](docs/menu-mods.md)). The game's tabs were painted into its frames.
+- **Pages that look like the game's.** Every menu page gets the interface library: tab bars, framed boxes, plate buttons and popup frames in the game's own look, and the game's frame art by name, cut from the player's own files ([docs/ui.md](docs/ui.md)). A mod can also extend every page built on a template at once, its own templates included.
+- **Mods' text in every language.** A mod's `localization/<language>.txt` adds its `$` text to the game's languages ([docs/menu-mods.md](docs/menu-mods.md), section 9). The game read only its own language files.
 - **Plugins.** Other native mods load as plugins (DLLs in `tfengine\plugins` in the game folder) instead of each needing its own `dxgi.dll`, and can hook the same game functions without breaking each other. Taffer's Co-op is one. See [Plugins](#plugins).
 - **With Taffer's Engine enabled in Extras > Mods:** Extras > Taffer's Engine has a settings page for the settings mods and plugins declare, mods can add to menu pages (scripts and stylesheets) and mark the shop's rows, and the shop's description box follows a buy or sell.
 
@@ -34,7 +37,7 @@ To remove it, delete `dxgi.dll`, the `tfengine` folder and `mods\tfengine.kpf` (
 
 A plugin is a 64-bit DLL written for Taffer's Engine, placed in `tfengine\plugins` in the game folder. The engine loads plugins when the game starts, before the game's own code runs. The settings page's Plugins tab lists them. A DLL in that folder that doesn't export `TfePluginLoad` is never loaded. A plugin runs with the same rights as the game, so install only plugins from people you trust. To remove one, delete its DLL.
 
-For modders: [docs/plugins.md](docs/plugins.md) explains how to write one, [tfe_api.h](tfe_api.h) is the interface (version 3), and [examples/hello](examples/hello/hello.c) is a small working plugin.
+For modders: [docs/plugins.md](docs/plugins.md) explains how to write one, [tfe_api.h](tfe_api.h) is the interface (version 4), and [examples/hello](examples/hello/hello.c) is a small working plugin.
 
 ## Other dxgi.dll mods
 
@@ -72,9 +75,10 @@ Windows loads a `dxgi.dll` from the game folder into the game in place of its ow
 - `tfe_main.c`: the `dxgi.dll` (start-up).
 - `tfe_core.c`: the exports, logs, settings, the address resolver's use, code patching and the shared hooks, the game's services and console commands.
 - `tfe_api.h`, `tfe_plugins.c`: the plugin interface and the loader; `docs/plugins.md`, `examples/hello/`.
-- `docs/menu-mods.md`: menu pages, modscript.lua and page extensions in a kpf mod; `docs/shop.md`: a mod's place in the shop (tfengine/shop.json); `docs/settings.md`: a mod's settings (tfengine/settings.json); `docs/scripts.md`: notes for script mods (changing scripts from OnBeginScript, overlay handlers, soft-edged overlay items).
+- `docs/menu-mods.md`: menu pages, modscript.lua, page and template extensions, menu tabs, menu entries and translated text in a kpf mod; `docs/ui.md`: the interface library (`tfengine/menu/lua/tfe_ui.lua`, `rcss/tfe_ui.rcss`); `docs/art-names.md`: the game's art by name (`rcss/tfe_art.rcss`, written by `tools/art_pieces.py`, which checks each piece against the game's art; its pictures stay local); `docs/shop.md`: a mod's place in the shop (tfengine/shop.json); `docs/settings.md`: a mod's settings (tfengine/settings.json); `docs/scripts.md`: notes for script mods (changing scripts from OnBeginScript, overlay handlers, soft-edged overlay items).
 - `tfe_fixes.c`: the fixes and features above, and the menu-file route that reads `tfengine.kpf`'s pages.
 - `tfe_sigs.c`, `tfe_sigs.h`, `sigs/`: the game addresses by byte pattern.
 - `tfengine/`: the mod's files (menu pages, and the Mods-page picture with its source in `art_src/`).
+- [analysis/ui-for-mods-plan.md](analysis/ui-for-mods-plan.md): the plan for 1.9.0's interface for mods.
 - [analysis/engine-plugins.md](analysis/engine-plugins.md): the research behind the plugin interface, menu pages from every mod, page extensions and the Lua bridge (all built since; the devlog has how each turned out).
 - [docs/devlog.md](docs/devlog.md): the development log. The engine's history before this repository (proxy v46-v52) is in Taffer's Co-op's log.
