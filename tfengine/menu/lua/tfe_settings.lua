@@ -11,7 +11,7 @@ tfe.focus_key = nil
 tfe.shown = {}
 
 local TABS = { "mods", "engine", "plugins" }
-local PLUGIN_ROWS = 9   -- rows that fit under the heading (708 dp)
+local PLUGIN_VALUE = { on = "On", off = "Off", remove = "Remove" }   -- 1.10.0: a plugin's setting
 
 local PLACE = { "1st", "2nd", "3rd", "4th", "5th", "6th", "7th", "8th", "9th", "10th", "11th", "12th", "13th", "14th", "15th", "16th" }
 
@@ -203,28 +203,56 @@ function tfe.render()
             help = "The last change counts until you quit, but it couldn't be saved to the settings file."
         end
     elseif tfe.tab == "plugins" then
+        -- 1.10.0: every copy the engine knows, installed (tfengine\plugins) or downloaded from a co-op game
+        -- (tfengine\plugins_downloaded); the value is the player's setting, from the next start
         local list = st.plugins or {}
         rows = '<tfe_sethead>Plugins (tfengine\\plugins in the game folder)</tfe_sethead>'
         if #list == 0 then
             rows = rows .. '<tfe_note>No plugins are installed. A plugin is a DLL written for Taffer\'s Engine, placed in the tfengine\\plugins folder in the game folder; the game loads it at its next start.</tfe_note>'
         end
-        for i, p in ipairs(list) do
-            if i > PLUGIN_ROWS then break end
-            local name = (p.title ~= nil and p.title ~= "") and p.title or p.file
-            local value = p.on and ((p.version ~= nil and p.version ~= "") and p.version or "On") or "Off"
-            rows = rows .. row("plugin_" .. i, name, value, false)
+        local can = st.feat ~= nil and st.feat.lua
+        -- the installed ones, then the downloaded ones under their own heading (the list itself is in name order; a row's
+        -- key keeps its place in it)
+        for pass = 1, 2 do
+            local head = false
+            for i, p in ipairs(list) do
+                if (p.src == "downloaded") == (pass == 2) then
+                    if pass == 2 and not head then
+                        head = true
+                        rows = rows .. '<tfe_sethead class="sub">Downloaded from co-op games</tfe_sethead>'
+                    end
+                    local name = (p.title ~= nil and p.title ~= "") and p.title or p.file
+                    rows = rows .. row("plugin_" .. i, name, PLUGIN_VALUE[p.setting] or "On", can)
+                end
+            end
         end
         local i = tonumber(string.match(tfe.focus_key or "", "^plugin_(%d+)$") or "")
         local p = i and list[i]
-        if p ~= nil then
-            help = esc(p.file .. ".dll" .. (p.on and " is running." or " is loaded but chose not to run (see its log or the engine's log)."))
-        elseif #list > PLUGIN_ROWS then
-            help = esc((#list - PLUGIN_ROWS) .. " more plugins are loaded; the engine's log lists them all.")
+        if tfe.why ~= nil then
+            help = "Not changed: " .. tfe.why
+        elseif p ~= nil then
+            help = p.file .. ".dll" .. ((p.version ~= nil and p.version ~= "") and (" " .. p.version) or "") .. ". "
+            if p.on then
+                help = help .. "Running now" .. (p.once and ", for this start only: a co-op game asked for it" or "") .. ". "
+            elseif p.why ~= nil and p.why ~= "" then
+                help = help .. "Not running now: " .. p.why .. ". "
+            else
+                help = help .. "Not running now. "
+            end
+            if p.src == "downloaded" then
+                help = help .. "Downloaded from " .. ((p.from ~= nil and p.from ~= "") and (p.from .. "'s") or "another player's") .. " co-op game"
+                    .. ((p.sha ~= nil and p.sha ~= "") and (" (SHA-256 " .. p.sha .. "...)") or "") .. ". Remove deletes it at the next start. "
+            end
+            if p.on and p.coop == "local" then help = help .. "In co-op it is each player's own. " end
+            help = help .. "A change counts from the next start of the game."
         else
             help = ""
         end
-        set_html(doc, "tfe_setrows", rows)
-        set_html(doc, "tfe_sethelp", help)
+        if set_html(doc, "tfe_setrows", rows) and tfe.focus_key ~= nil then
+            local el = doc:GetElementById("tfe_row_" .. tfe.focus_key)
+            if el ~= nil then el:Focus() end
+        end
+        set_html(doc, "tfe_sethelp", esc(help))
         return
     else
         local f = st.feat or {}
@@ -312,6 +340,7 @@ end
 function tfe.set_focus(key)
     if tfe.focus_key ~= key then
         tfe.focus_key = key
+        tfe.why = nil   -- (review) "Not changed: ..." belongs to the row it happened on
         tfe.render()
     end
     keep_in_view(key)
@@ -329,6 +358,20 @@ function tfe.cycle(key, dir)
     local st = tfe.st
     if st == nil or st.feat == nil or not st.feat.lua then return end
     local d = (dir == nil or dir == 0) and 1 or dir
+    local pi = tonumber(string.match(key, "^plugin_(%d+)$") or "")
+    if pi ~= nil then   -- 1.10.0: on / off (and remove, for a downloaded copy), from the next start
+        local p = (st.plugins or {})[pi]
+        if p == nil then return end
+        local list = p.src == "downloaded" and { "on", "off", "remove" } or { "on", "off" }
+        local at = 1
+        for k, v in ipairs(list) do if v == p.setting then at = k end end
+        local v = list[((at - 1 + d) % #list) + 1]
+        local r = tfe_call("engine.plugin", "set", pi, v)
+        if r == "ok" then tfe.why = nil tfe.st = read_state() or tfe.st else tfe.why = r end
+        thief.sfx_play("tick2")
+        tfe.render()
+        return
+    end
     if string.sub(key, 1, 2) == "m_" then
         local o, r, ii = mod_row(key)
         if r == nil or not row_enabled(o, r) then return end

@@ -51,6 +51,8 @@ struct TfePlugin {
     HMODULE mod;
     TfeLog *log;                // its own log (LogFile), NULL: the engine's
     int in;                     // TfePluginLoad returned 1
+    int coop;                   // 1.10.0: SetCoop (TFE_COOP_MATCH 0, the default; TFE_COOP_LOCAL 1)
+    int rec;                    // 1.10.0: its entry in the plugin list (tfe_plugins.c g_rec)
 };
 static TfePlugin g_engineSelf = { "engine" };
 // v54: the plugin whose call into the engine is running on this thread (NULL: the engine's own work). The engine's lines

@@ -35,9 +35,11 @@ To remove it, delete `dxgi.dll`, the `tfengine` folder and `mods\tfengine.kpf` (
 
 ## Plugins
 
-A plugin is a 64-bit DLL written for Taffer's Engine, placed in `tfengine\plugins` in the game folder. The engine loads plugins when the game starts, before the game's own code runs. The settings page's Plugins tab lists them. A DLL in that folder that doesn't export `TfePluginLoad` is never loaded. A plugin runs with the same rights as the game, so install only plugins from people you trust. To remove one, delete its DLL.
+A plugin is a 64-bit DLL written for Taffer's Engine, placed in `tfengine\plugins` in the game folder. The engine loads plugins when the game starts, before the game's own code runs. A DLL in that folder that doesn't export `TfePluginLoad` is never loaded. A plugin runs with the same rights as the game, so install only plugins from people you trust.
 
-For modders: [docs/plugins.md](docs/plugins.md) explains how to write one, [tfe_api.h](tfe_api.h) is the interface (version 4), and [examples/hello](examples/hello/hello.c) is a small working plugin.
+The settings page's Plugins tab lists every plugin, with an On / Off switch that counts from the next start (1.10.0). Plugins that [Taffer's Co-op](https://github.com/IanGleeson/taffer-thief-coop) downloaded from a friend's game are listed under their own heading, with the player they came from; they sit in `tfengine\plugins_downloaded`, start switched off, and Remove deletes one at the next start. A downloaded copy runs only while its file is the one that was accepted (its SHA-256). To remove an installed plugin, delete its DLL.
+
+For modders: [docs/plugins.md](docs/plugins.md) explains how to write one, [tfe_api.h](tfe_api.h) is the interface (version 5), and [examples/hello](examples/hello/hello.c) is a small working plugin.
 
 ## Other dxgi.dll mods
 

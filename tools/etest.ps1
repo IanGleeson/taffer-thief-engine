@@ -70,7 +70,10 @@ function Setup {
     Copy-Item $CM $CMB -Force
     if (Test-Path $TE) { Copy-Item $TE $TEB -Force } else { [IO.File]::WriteAllText($TEN, '1') }
     if ($Dll) { Remove-Item "$G\dxgi.dll" -Force -ErrorAction SilentlyContinue; Copy-Item $Dll "$G\dxgi.dll"; Made 'dxgi.dll' }
-    if ($Kpf) { Remove-Item "$G\mods\tfengine.kpf" -Force -ErrorAction SilentlyContinue; Copy-Item $Kpf "$G\mods\tfengine.kpf"; Made 'mods\tfengine.kpf' }
+    if ($Kpf) {   # (1.10.0) the test copy's own goes back afterwards, as a test mod's does (it was deleted for good before)
+        if (Test-Path "$G\mods\tfengine.kpf") { Move-Item "$G\mods\tfengine.kpf" "$Q\etest_orig_tfengine.kpf" -Force; Made 'restore:tfengine.kpf' }
+        Copy-Item $Kpf "$G\mods\tfengine.kpf"; Made 'mods\tfengine.kpf'
+    }
     if ($Plugins.Count) {
         New-Item -ItemType Directory -Force "$G\tfengine\plugins" | Out-Null; Made 'tfengine'
         foreach ($p in $Plugins) { Copy-Item $p "$G\tfengine\plugins\" -Force }

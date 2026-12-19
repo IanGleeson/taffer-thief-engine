@@ -1,4 +1,4 @@
-// tfe_api.h: the plugin interface of Taffer's Engine (dxgi.dll), version 3.
+// tfe_api.h: the plugin interface of Taffer's Engine (dxgi.dll), version 5.
 //
 // A plugin is a 64-bit DLL in <game>\tfengine\plugins\ that exports
 //
@@ -24,7 +24,8 @@
 //    each one changed and refuses a write into bytes another plugin (or the engine) changed, with a log line naming
 //    it. Detour, Wrap and HookSlot are the shared ways in: any number of plugins can hook the same function or
 //    pointer, each calling the next.
-//  - A plugin is native code with every right the game has. Taffer's Co-op's downloads from a host never include DLLs.
+//  - A plugin is native code with every right the game has. Taffer's Co-op sends one from a host only to a player who
+//    turned that on, in a game with a Steam friend, and who said yes to that file (version 5; see PluginAdd).
 //
 // Example (examples/hello/hello.c in the engine's repository is a complete one):
 //     static const TfeApi *api; static TfePlugin *me;
@@ -41,7 +42,8 @@
 
 #include <stddef.h>
 
-#define TFE_API_VERSION 4   // 2: LuaFunction; 3: SettingsDeclare, TFE_EV_SETTING; 4: MenuDeclare
+#define TFE_API_VERSION 5   // 2: LuaFunction; 3: SettingsDeclare, TFE_EV_SETTING; 4: MenuDeclare; 5: SetCoop, the plugin list,
+                            // downloaded plugins, the next start's plugins, Provide / Find
 
 #ifdef __cplusplus
 extern "C" {
@@ -96,6 +98,30 @@ typedef void (*TfeEventFn)(int event, void *data, void *user);
 typedef int (*TfeLuaFn)(int argc, const char *const *argv, char *out, size_t outSize, void *user);
 
 enum { TFE_PATH_LOSSY = 1 };   // api->flags: a folder path has characters outside this PC's code page ('?')
+
+// --- the plugin list (version 5) ----------------------------------------------------------------------------------------
+// How a co-op game treats a plugin (SetCoop): MATCH, the default, needs every player to run the same build of it; LOCAL is
+// each player's own (looks, controls, text) and never stops anyone joining.
+enum { TFE_COOP_MATCH = 0, TFE_COOP_LOCAL = 1 };
+// Where a copy of a plugin is: installed by the player (tfengine\plugins), or downloaded from another player's game
+// (tfengine\plugins_downloaded, by Taffer's Co-op, with the player's consent).
+enum { TFE_PLUG_INSTALLED = 0, TFE_PLUG_DOWNLOADED = 1 };
+typedef struct TfePluginInfo {
+    unsigned size;              // set it to sizeof(TfePluginInfo) before the call
+    char name[64];              // the plugin's name: its DLL's file name without .dll
+    char title[80], version[32];   // what it gave SetInfo (empty when it isn't loaded)
+    char sha256[65];            // the DLL's SHA-256, lower-case hex ("" when the file couldn't be read)
+    char from[64];              // a downloaded copy: the name of the player whose game it came from
+    char path[260];             // the DLL's full path
+    unsigned long long bytes;   // the DLL's size
+    int source;                 // TFE_PLUG_INSTALLED or TFE_PLUG_DOWNLOADED
+    int loaded;                 // loaded in this run of the game
+    int in;                     // loaded, and its TfePluginLoad returned 1
+    int enabled;                // the player's setting: loaded from the next start on (the Plugins tab)
+    int coop;                   // TFE_COOP_MATCH or TFE_COOP_LOCAL (what it said in this run; MATCH when not loaded)
+    int removing;               // a downloaded copy the player chose to remove: deleted at the next start
+    int damaged;                // a downloaded copy whose file isn't the one accepted any more: it never runs
+} TfePluginInfo;
 
 typedef struct TfeApi {
     unsigned size;               // sizeof(TfeApi) in this engine
@@ -217,6 +243,29 @@ typedef struct TfeApi {
     // reads the plugin's own settings (@self.<key>). Declaring again replaces the lists ({} clears them). 1 = read; 0 = not (the reason is
     // in the plugin's log).
     int (*MenuDeclare)(TfePlugin *self, const char *json);
+
+    // --- co-op and the plugin list (version 5, Taffer's Engine 1.10.0) ---
+    // How a co-op game treats this plugin: TFE_COOP_MATCH (the default: every player needs the same build) or
+    // TFE_COOP_LOCAL (each player's own; it never stops a join). Call it in TfePluginLoad.
+    void (*SetCoop)(TfePlugin *self, int mode);
+    // Every copy of every plugin the engine knows, loaded or not: installed ones and downloaded ones, in name order.
+    // PluginGet fills out (out->size set first) and returns 1; 0 past the end.
+    int (*PluginCount)(void);
+    int (*PluginGet)(int i, TfePluginInfo *out);
+    // A downloaded plugin: the DLL at file (a temporary file of the caller's) is checked against sha256 (64 hex digits) and
+    // moved into tfengine\plugins_downloaded under name, from the player named from. It starts switched off. 1 = added
+    // (or it replaced that copy's damaged file), 2 = that copy was there already (file is left as it is; a Remove the
+    // player chose for it is taken back), 0 = not (the reason is in the log). Any thread.
+    int (*PluginAdd)(TfePlugin *self, const char *file, const char *name, const char *sha256, const char *from);
+    // Which copy of a plugin runs at the next start of the game, for that start only (a co-op game that needs a restart):
+    // on 1 with sha256 NULL or "" = the installed copy, else the downloaded copy with that SHA-256; on 0 = none of it. The
+    // player's own settings stay as they were; the start after that follows them again. name NULL takes back everything
+    // asked so far. Kept for 30 minutes: a later start ignores it. 1 = kept.
+    int (*PluginNextStart)(TfePlugin *self, const char *name, const char *sha256, int on);
+    // An interface of this plugin's for other plugins, under a name (letters, digits, _ - .), e.g. Taffer's Co-op's
+    // "tfcoop" (its tfcoop_api.h). Provide again replaces it; NULL takes it away. Find returns it, NULL when none.
+    int (*Provide)(TfePlugin *self, const char *name, void *iface);
+    void *(*Find)(const char *name);
 } TfeApi;
 
 #define TFE_API_HAS(api, field) ((api)->size >= offsetof(TfeApi, field) + sizeof((api)->field))
