@@ -15,6 +15,7 @@
 // v52: which features went in (the settings page's Engine tab lists them)
 enum { FEAT_PICTURES = 1, FEAT_OVERLAY = 2, FEAT_ICONS = 4, FEAT_LISTS = 8, FEAT_MENU = 16, FEAT_LUA = 32, FEAT_EXT = 64, FEAT_LUA_ADDRS = 128, FEAT_OVL_ITEMS = 256, FEAT_OVL_FRAME = 512, FEAT_OVL_BITMAPS = 1024, FEAT_OVL_KEEP = 2048, FEAT_DDS32 = 4096, FEAT_OVL_MENU = 8192, FEAT_OVL_HANDLERS = 16384, FEAT_OVL_ALPHA = 32768, FEAT_MAP_PAGES = 65536, FEAT_SQUIRREL = 131072 };   // v72: FEAT_SQUIRREL   // v70: FEAT_MAP_PAGES   // v69: FEAT_OVL_ALPHA   // v68: FEAT_OVL_HANDLERS   // v66: FEAT_OVL_MENU   // v65: FEAT_DDS32   // v64: FEAT_OVL_KEEP   // v62: FEAT_OVL_BITMAPS   // v61: FEAT_OVL_FRAME   // v60: FEAT_OVL_ITEMS   // v56: FEAT_LUA (was the Kex command)
 static volatile long g_tfeFeat;
+static volatile DWORD g_menuTid;   // v72 (review): the menus' thread (EmOpenWrap's first file), compared with the scripts' (Squirrel bridge)
 
 // Test runs only (TFCOOP_LOGSPLIT, set by coop_run.ps1): two copies on one PC share Saved Games\...\kexengine.log, and
 // the second one's start wiped the first one's. The name is a fixed string in the exe's .rdata; each copy gets its own
@@ -2382,7 +2383,7 @@ static int EmExtSeen(const char *key, int add)
 static uintptr_t EmOpenWrap(void *self, const void *str)   // game thread (RmlUi)
 {
     static int started;
-    if (!started) { started = 1; SettingsPageStart(); PluginsMenus(); }   // v52/v56: the Lua bridge; v54: the plugins' commands, TFE_EV_MENUS
+    if (!started) { started = 1; g_menuTid = GetCurrentThreadId(); SettingsPageStart(); PluginsMenus(); }   // v52/v56: the Lua bridge; v54: the plugins' commands, TFE_EV_MENUS; v72: the menus' thread
     else if ((g_tfeFeat & FEAT_LUA_ADDRS) && g_luaL != *(void *volatile *)(g_exe + RVA_LUA_STATE_PTR)) LuaRegister();   // v56: a new Lua state (cheap test)
     const char *p = NULL; size_t n = 0;
     __try {
@@ -3302,9 +3303,28 @@ static int SqArgText(void *v, int k, char *buf, size_t bn, const char **out)
     else if (t != SQT_NULL) return 0;
     return 1;
 }
-// one dispatch (tfe_call's names) for the functions below: the answer into g_sqOut, 1 = an answer, 0 = null
-static char g_sqOut[262144];   // the scripts' thread only (its own buffer: tfe_call's may be in use on the menus' thread)
-static int SqDispatch(int argc, const char *const *argv) { g_sqOut[0] = 0; return LuaDispatchSafe(argc, argv, g_sqOut, sizeof g_sqOut); }
+// one dispatch (tfe_call's names) for the functions below: 1 = an answer, 0 = null. The answer goes into a buffer of the
+// call's own (*out, malloc'd: free it; NULL when there was no memory) - (review) not one shared buffer, which a nested call
+// (a plugin's function reached from a script that makes a script ask TfEngine again) would overwrite under the outer one.
+#define SQ_OUT 262144   // tfe_call's size (the Mods tab's settings)
+static volatile long g_sqTidLogged;
+// Checked in the game (19 December 2026): the scripts and the menus run on one thread, so the dispatch's menu-side work (the
+// mod list, the mods' files, the settings tables) is never entered from two threads. Should a game build ever run them apart,
+// the scripts' calls are refused (logged once) rather than racing the menus.
+static int SqDispatch(int argc, const char *const *argv, char **out)
+{
+    DWORD me = GetCurrentThreadId(), menus = g_menuTid;
+    if (!InterlockedExchange(&g_sqTidLogged, 1))
+        Log("%sSquirrel bridge: scripts call on thread %lu, the menus run on %lu%s", menus && menus != me ? "ERROR " : "", me, menus,
+            !menus ? " (not seen yet)" : menus == me ? " - the same thread" : " - not the same thread: TfEngine's calls refused");
+    *out = NULL;
+    if (menus && menus != me) return 0;
+    *out = (char *)malloc(SQ_OUT);
+    if (!*out) return 0;
+    (*out)[0] = 0;
+    return LuaDispatchSafe(argc, argv, *out, SQ_OUT);
+}
+static int SqRetAnswer(void *v, int r, char *out) { int k = r && out ? SqRetStr(v, out) : 0; free(out); return k; }
 
 // TfEngine.Version(): Taffer's Engine's version, "1.8.0"
 static int SqVersion(void *v) { return SqRetStr(v, TFE_VERSION); }
@@ -3316,7 +3336,8 @@ static int SqSetting(void *v)
     char nb[40]; const char *k;
     if (SqArgc(v) != 1 || !SqArgText(v, 0, nb, sizeof nb, &k) || !k || !k[0]) return SqThrow(v, "TfEngine.Setting(key): one key, such as \"mymod.speed\"");
     const char *argv[2] = { "engine.setting", k };
-    return SqDispatch(2, argv) ? SqRetStr(v, g_sqOut) : 0;
+    char *out; int r = SqDispatch(2, argv, &out);
+    return SqRetAnswer(v, r, out);
 }
 // TfEngine.Set(key, value): a setting changed and saved, as the settings page does it (a declared one's value checked);
 // true, or an error saying why not
@@ -3326,10 +3347,12 @@ static int SqSet(void *v)
     if (SqArgc(v) != 2 || !SqArgText(v, 0, kb, sizeof kb, &k) || !k || !k[0] || !SqArgText(v, 1, vb, sizeof vb, &val) || !val)
         return SqThrow(v, "TfEngine.Set(key, value): a key such as \"mymod.speed\" and a value (text, a number or true/false)");
     const char *argv[3] = { "engine.set", k, val };
-    SqDispatch(3, argv);
-    if (!strcmp(g_sqOut, "ok")) return SqRetBool(v, 1);
+    char *out;
+    SqDispatch(3, argv, &out);
+    if (out && !strcmp(out, "ok")) { free(out); return SqRetBool(v, 1); }
     char msg[600];
-    _snprintf_s(msg, sizeof msg, _TRUNCATE, "TfEngine.Set: %s", g_sqOut[0] ? g_sqOut : "not saved");
+    _snprintf_s(msg, sizeof msg, _TRUNCATE, "TfEngine.Set: %s", out && out[0] ? out : "not saved");
+    free(out);
     return SqThrow(v, msg);
 }
 // TfEngine.Log(text): a line in the engine's log, "script: <text>" (at most 20 lines per 10 seconds, after the first minute)
@@ -3357,7 +3380,10 @@ static int SqCall(void *v)
         }
     }
     if (!argv[0] || !argv[0][0]) return SqThrow(v, "TfEngine.Call: the first argument is the name, such as \"engine.version\"");
-    return SqDispatch(argc, argv) ? SqRetStr(v, g_sqOut) : 0;
+    // (review) the menus' own work, not a mission's: keys.defaults (branch mod-keybinds) binds keys and saves the game's config
+    if (!_stricmp(argv[0], "keys.defaults")) return SqThrow(v, "TfEngine.Call: keys.defaults is for the menus only");
+    char *out; int r = SqDispatch(argc, argv, &out);
+    return SqRetAnswer(v, r, out);
 }
 static const SqMethod g_sqMethods[] = {
     { "Version", SqVersion }, { "SaveDir", SqSaveDir }, { "Setting", SqSetting }, { "Set", SqSet }, { "Log", SqLog },

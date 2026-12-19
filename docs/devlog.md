@@ -224,6 +224,22 @@ overlay items" (FEAT_OVL_ITEMS).
   names the feature.
 - Final pass (etest -Tag fin, the engine step: the Engine tab's "256 overlay items" row on; ovmany om3: 150 items); 0 ERROR.
 
+### Squirrel bridge review fixes (19 December 2026, still 1.8.0; branch squirrel-bridge)
+
+Code review of the branch (code-review skill, high). Fixed:
+- Which thread scripts call from was never checked, and the dispatch's menu-side work (the mod list, the mods' files through
+  the menu route, the settings tables) has no locks of its own. Checked in the game (etest thr, File 6 with tfsqtest.kpf):
+  "scripts call on thread 6880, the menus run on 6880 - the same thread". The engine notes the menus' thread at their first
+  file (g_menuTid), logs the comparison at the scripts' first call, and refuses the scripts' calls (logged as an ERROR
+  once) should a game build ever run the two apart.
+- Every TfEngine function answered through one static buffer, which a nested call (a plugin's function reached from a
+  script, making another script ask TfEngine) would overwrite under the outer one: each call has its own buffer now
+  (malloc'd, freed once the answer is pushed).
+- TfEngine.Call refuses "keys.defaults" (branch mod-keybinds): binding keys and saving the game's config is the menus' work,
+  not a mission's.
+- In the game with the fixes (before the thread guard was added; the guard changes nothing when the threads agree):
+  tfsqtest 24/24, 0 ERROR.
+
 ### The Squirrel bridge: TfEngine for mods' scripts (v72; 18 December 2026, still 1.8.0; branch squirrel-bridge)
 
 Mods' scripts couldn't call the engine: they read settings by parsing tfengine.txt and reached the DLL only one way, with
