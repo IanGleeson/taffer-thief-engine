@@ -14,7 +14,10 @@
 // v46 (16 December 2026): split out of dxgi_proxy.c, the code moved as it was.
 
 // v52: which features went in (the settings page's Engine tab lists them)
-enum { FEAT_PICTURES = 1, FEAT_OVERLAY = 2, FEAT_ICONS = 4, FEAT_LISTS = 8, FEAT_MENU = 16, FEAT_LUA = 32, FEAT_EXT = 64, FEAT_LUA_ADDRS = 128, FEAT_OVL_ITEMS = 256, FEAT_OVL_FRAME = 512, FEAT_OVL_BITMAPS = 1024, FEAT_OVL_KEEP = 2048, FEAT_DDS32 = 4096, FEAT_OVL_MENU = 8192, FEAT_OVL_HANDLERS = 16384, FEAT_OVL_ALPHA = 32768, FEAT_MAP_PAGES = 65536, FEAT_SQUIRREL = 131072, FEAT_KEYS = 262144, FEAT_KEYS_ADDRS = 524288, FEAT_TABS = 1048576, FEAT_LANG = 2097152, FEAT_READY = 4194304 };   // v75: FEAT_READY   // v74: FEAT_TABS, FEAT_LANG   // v73: FEAT_KEYS   // v72: FEAT_SQUIRREL   // v70: FEAT_MAP_PAGES   // v69: FEAT_OVL_ALPHA   // v68: FEAT_OVL_HANDLERS   // v66: FEAT_OVL_MENU   // v65: FEAT_DDS32   // v64: FEAT_OVL_KEEP   // v62: FEAT_OVL_BITMAPS   // v61: FEAT_OVL_FRAME   // v60: FEAT_OVL_ITEMS   // v56: FEAT_LUA (was the Kex command)
+enum { FEAT_PICTURES = 1, FEAT_OVERLAY = 2, FEAT_ICONS = 4, FEAT_LISTS = 8, FEAT_MENU = 16, FEAT_LUA = 32, FEAT_EXT = 64, FEAT_LUA_ADDRS = 128, FEAT_OVL_ITEMS = 256, FEAT_OVL_FRAME = 512, FEAT_OVL_BITMAPS = 1024, FEAT_OVL_KEEP = 2048, FEAT_DDS32 = 4096, FEAT_OVL_MENU = 8192, FEAT_OVL_HANDLERS = 16384, FEAT_OVL_ALPHA = 32768, FEAT_MAP_PAGES = 65536, FEAT_SQUIRREL = 131072, FEAT_KEYS = 262144, FEAT_KEYS_ADDRS = 524288, FEAT_TABS = 1048576, FEAT_LANG = 2097152, FEAT_READY = 4194304, FEAT_MISSION = 8388608, FEAT_OBJECTIVES = 16777216 };   // v76: FEAT_MISSION, FEAT_OBJECTIVES   // v75: FEAT_READY   // v74: FEAT_TABS, FEAT_LANG   // v73: FEAT_KEYS   // v72: FEAT_SQUIRREL   // v70: FEAT_MAP_PAGES   // v69: FEAT_OVL_ALPHA   // v68: FEAT_OVL_HANDLERS   // v66: FEAT_OVL_MENU   // v65: FEAT_DDS32   // v64: FEAT_OVL_KEEP   // v62: FEAT_OVL_BITMAPS   // v61: FEAT_OVL_FRAME   // v60: FEAT_OVL_ITEMS   // v56: FEAT_LUA (was the Kex command)
+static volatile LONG g_setSeq, g_langSeq;   // v76: settings changed, languages read again (page events; "more events" below)
+static void EvSettingChanged(const char *canon);
+static void ShopMove(int obj, int dir);
 static volatile long g_tfeFeat;
 static volatile DWORD g_menuTid;   // v72 (review): the menus' thread (EmOpenWrap's first file), compared with the scripts' (Squirrel bridge)
 
@@ -1834,14 +1837,21 @@ static uintptr_t EmServeBuf(EmBuf *b)
 // --- the helper every extended page loads ---
 static const char EM_HELPER[] =
     "-- Taffer's Engine (dxgi.dll): page extensions. A mod's menu/ext/<page>.lua runs each time that page loads, after the\n"
-    "-- page's own scripts; tfe_ext.on(\"load\" or \"show\", fn) in it adds fn(document) after the page's own onload / onshow,\n"
-    "-- tfe_ext.on(\"ready\", fn) once the page has made its data-bound content, and each time that changes (v75, 1.10.0).\n"
+    "-- page's own scripts; tfe_ext.on(event, fn) in it adds fn(document, ...) for an event: \"load\" / \"show\" (after the page's\n"
+    "-- own onload / onshow), \"ready\" (once the page has made its data-bound content, and each time that changes; 1.10.0),\n"
+    "-- \"hide\" / \"close\" (the page covered or put away / closed), \"setting\" (a mod's setting changed: fn(document, key)),\n"
+    "-- \"language\" (the game read its languages again), \"input\" (a key or gamepad button on the page: fn(document, action,\n"
+    "-- event), true = handled), \"buy\" / \"sell\" (in the shop: fn(document, objid)) (1.11.0).\n"
     "-- The mods run from the bottom of the mod list up: the one listed first runs last, so its changes win, as its files do.\n"
     "tfe_ext = tfe_ext or { handlers = {} }\n"
     "tfe_ext.tpls = tfe_ext.tpls or {}   -- v74: page -> its templates, outermost first (template extensions)\n"
+    "tfe_ext.docs = tfe_ext.docs or {}   -- v76: page -> its document (the last loaded)\n"
+    "local TFE_EVENTS = { \"load\", \"show\", \"ready\", \"hide\", \"close\", \"setting\", \"language\", \"input\", \"buy\", \"sell\" }\n"
+    "local TFE_EVENT = {}\n"
+    "for _, e in ipairs(TFE_EVENTS) do TFE_EVENT[e] = true end\n"
     "function tfe_ext.begin(mod, page)\n"
     "    tfe_ext.cur_mod, tfe_ext.cur_page = mod, page\n"
-    "    for _, ev in ipairs({ \"load\", \"show\", \"ready\" }) do\n"
+    "    for _, ev in ipairs(TFE_EVENTS) do\n"
     "        local list = tfe_ext.handlers[page .. \":\" .. ev]\n"
     "        if list ~= nil then\n"
     "            for i = #list, 1, -1 do if list[i].mod == mod then table.remove(list, i) end end\n"
@@ -1851,18 +1861,18 @@ static const char EM_HELPER[] =
     "function tfe_ext.finish() tfe_ext.cur_mod, tfe_ext.cur_page = nil, nil end\n"
     "-- the page is loading: its handlers come again from the extension files that follow (a mod switched off has none)\n"
     "function tfe_ext.reset(page)\n"
-    "    tfe_ext.handlers[page .. \":load\"], tfe_ext.handlers[page .. \":show\"], tfe_ext.handlers[page .. \":ready\"] = nil, nil, nil\n"
+    "    for _, ev in ipairs(TFE_EVENTS) do tfe_ext.handlers[page .. \":\" .. ev] = nil end\n"
     "    tfe_ext.cur_mod, tfe_ext.cur_page = nil, nil\n"
     "    tfe_ext.loading = page\n"
     "end\n"
     "-- v74: a template's handlers come again from its extension files (a template's scripts run with each page built on it)\n"
     "function tfe_ext.reset_tpl(tpl)\n"
-    "    tfe_ext.handlers[tpl .. \":load\"], tfe_ext.handlers[tpl .. \":show\"], tfe_ext.handlers[tpl .. \":ready\"] = nil, nil, nil\n"
+    "    for _, ev in ipairs(TFE_EVENTS) do tfe_ext.handlers[tpl .. \":\" .. ev] = nil end\n"
     "    tfe_ext.cur_mod, tfe_ext.cur_page = nil, nil\n"
     "end\n"
     "function tfe_ext.on(event, fn)\n"
     "    local page, mod = tfe_ext.cur_page, tfe_ext.cur_mod\n"
-    "    if page == nil or type(fn) ~= \"function\" or (event ~= \"load\" and event ~= \"show\" and event ~= \"ready\") then return false end\n"
+    "    if page == nil or type(fn) ~= \"function\" or not TFE_EVENT[event] then return false end\n"
     "    local key = page .. \":\" .. event\n"
     "    tfe_ext.handlers[key] = tfe_ext.handlers[key] or {}\n"
     "    table.insert(tfe_ext.handlers[key], { mod = mod, fn = fn })\n"
@@ -1879,15 +1889,19 @@ static const char EM_HELPER[] =
     "    end\n"
     "    if page ~= nil then tfe_ext.fire(page, event, document) end\n"
     "end\n"
-    "local function tfe_ext_run(key, event, document)\n"
+    "-- each handler under pcall; true when one returned true (the \"input\" event: handled)\n"
+    "local function tfe_ext_run(key, event, document, ...)\n"
     "    local list = tfe_ext.handlers[key .. \":\" .. event]\n"
-    "    if list == nil then return end\n"
+    "    if list == nil then return false end\n"
+    "    local done = false\n"
     "    for _, h in ipairs(list) do\n"
-    "        local ok, err = pcall(h.fn, document)\n"
-    "        if not ok then print(\"tfe_ext: \" .. tostring(h.mod) .. \" (\" .. key .. \", \" .. event .. \"): \" .. tostring(err)) end\n"
+    "        local ok, res = pcall(h.fn, document, ...)\n"
+    "        if not ok then print(\"tfe_ext: \" .. tostring(h.mod) .. \" (\" .. key .. \", \" .. event .. \"): \" .. tostring(res))\n"
+    "        elseif res == true then done = true end\n"
     "    end\n"
+    "    return done\n"
     "end\n"
-    "-- v75: \"ready\" handlers for the page or its templates?\n"
+    "-- handlers for the page or its templates?\n"
     "local function tfe_ext_has(page, event)\n"
     "    local chain = tfe_ext.tpls[page]\n"
     "    local function any(key) local l = tfe_ext.handlers[key .. \":\" .. event]; return l ~= nil and #l > 0 end\n"
@@ -1907,14 +1921,97 @@ static const char EM_HELPER[] =
     "    end\n"
     "    tfe_call(\"engine.ready\")\n"
     "end\n"
-    "-- the page's templates' handlers (v74, outermost first), then its own; tfe_ext.page: the page they're for\n"
-    "function tfe_ext.fire(page, event, document)\n"
-    "    if event == \"load\" then tfe_ext.loading = nil end\n"
+    "-- v76: the keys and gamepad buttons \"input\" names (Rml's key identifiers; a name this game's Rml lacks is left out)\n"
+    "local TFE_KEYS = { LEFT = \"left\", RIGHT = \"right\", UP = \"up\", DOWN = \"down\", RETURN = \"confirm\", ESCAPE = \"back\",\n"
+    "    PRIOR = \"prev\", NEXT = \"next\", DELETE = \"delete\", JOY_DPAD_LEFT = \"left\", JOY_DPAD_RIGHT = \"right\", JOY_DPAD_UP = \"up\",\n"
+    "    JOY_DPAD_DOWN = \"down\", JOY_FACE_DOWN = \"confirm\", JOY_FACE_RIGHT = \"back\", JOY_FACE_LEFT = \"x\", JOY_FACE_UP = \"y\",\n"
+    "    JOY_LEFTSHOULDER = \"prev\", JOY_RIGHTSHOULDER = \"next\", JOY_LEFTTRIGGER = \"prev2\", JOY_RIGHTTRIGGER = \"next2\",\n"
+    "    JOY_START = \"start\", JOY_BACK = \"select\" }\n"
+    "local tfe_key_action = nil\n"
+    "local function tfe_ext_action(id)\n"
+    "    if tfe_key_action == nil then\n"
+    "        tfe_key_action = {}\n"
+    "        if rmlui ~= nil and rmlui.key_identifier ~= nil then\n"
+    "            for name, act in pairs(TFE_KEYS) do\n"
+    "                local ok, v = pcall(function() return rmlui.key_identifier[name] end)\n"
+    "                if ok and v ~= nil then tfe_key_action[v] = act end\n"
+    "            end\n"
+    "        end\n"
+    "    end\n"
+    "    return tfe_key_action[id]\n"
+    "end\n"
+    "-- v76: the listeners a page's handlers need, once per document (at its load)\n"
+    "local function tfe_ext_listen(page, document)\n"
+    "    if document == nil or document:GetAttribute(\"tfe-events\") ~= nil then return end\n"
+    "    document:SetAttribute(\"tfe-events\", page)\n"
+    "    local tfe_has_close = tfe_ext_has(page, \"close\")\n"
+    "    if tfe_ext_has(page, \"hide\") then document:AddEventListener(\"hide\", function() tfe_ext.fire(page, \"hide\", document) end, false) end\n"
+    "    document:AddEventListener(\"unload\", function()   -- (review) a closed page is no longer the page's document\n"
+    "        if tfe_has_close then tfe_ext.fire(page, \"close\", document) end\n"
+    "        if tfe_ext.docs[page] == document then tfe_ext.docs[page] = nil end\n"
+    "    end, false)\n"
+    "    if tfe_ext_has(page, \"language\") then document:AddEventListener(\"tfe_language\", function() tfe_ext.fire(page, \"language\", document) end, false) end\n"
+    "    if tfe_ext_has(page, \"input\") then\n"
+    "        document:AddEventListener(\"keydown\", function(event)\n"
+    "            local act = tfe_ext_action(event.parameters[\"key_identifier\"])\n"
+    "            if act ~= nil and tfe_ext.fire(page, \"input\", document, act, event) then event:StopPropagation() end\n"
+    "        end, true)   -- capture: before the page's own elements\n"
+    "    end\n"
+    "    if tfe_ext_has(page, \"setting\") and type(tfe_call) == \"function\" then\n"
+    "        local first = tfe_call(\"engine.changed\", \"0\")\n"
+    "        local seen = tonumber(first and string.match(first, \"^(%d+)\") or \"0\") or 0   -- changes from now on\n"
+    "        document:AddEventListener(\"tfe_setting\", function()\n"
+    "            local text = tfe_call(\"engine.changed\", tostring(seen))\n"
+    "            if text == nil then return end\n"
+    "            local n = 0\n"
+    "            for line in string.gmatch(text, \"[^\\n]+\") do\n"
+    "                n = n + 1\n"
+    "                if n == 1 then seen = tonumber(line) or seen else tfe_ext.fire(page, \"setting\", document, line) end\n"
+    "            end\n"
+    "        end, false)\n"
+    "    end\n"
+    "end\n"
+    "-- v76: the shop's buys and sells (the game's thief.loadout_move_merchandise, wrapped once): told to the engine (scripts get\n"
+    "-- TfShop at the mission's start) and to the shop page's \"buy\" / \"sell\" handlers. The row's object differs between the\n"
+    "-- two sides (the shop's ware, the bought item) and selling the last one removes it, so the archetype is asked first.\n"
+    "local function tfe_ext_wrap_shop()\n"
+    "    if tfe_ext.shop_orig ~= nil or thief == nil or type(thief.loadout_move_merchandise) ~= \"function\" then return end\n"
+    "    tfe_ext.shop_orig = thief.loadout_move_merchandise\n"
+    "    thief.loadout_move_merchandise = function(objid, dir, ...)\n"
+    "        local arch = nil\n"
+    "        if type(tfe_call) == \"function\" then\n"
+    "            local okc, a = pcall(tfe_call, \"engine.archetype\", tostring(objid))\n"
+    "            if okc then arch = tonumber(a) end\n"
+    "        end\n"
+    "        local r = table.pack(tfe_ext.shop_orig(objid, dir, ...))\n"
+    "        local ok = r[1] ~= nil and r[1] ~= false and r[1] ~= 0   -- (review) 0 counts as true in Lua\n"
+    "        if ok and tonumber(dir) ~= nil and tonumber(dir) ~= 0 then\n"
+    "            if arch ~= nil then pcall(tfe_call, \"engine.shop_move\", tostring(arch), tostring(dir)) end\n"
+    "            local d = tfe_ext.docs[\"pre_shop\"]\n"
+    "            if d ~= nil then tfe_ext.fire(\"pre_shop\", tonumber(dir) > 0 and \"buy\" or \"sell\", d, objid, arch) end\n"
+    "        end\n"
+    "        return table.unpack(r, 1, r.n)\n"
+    "    end\n"
+    "end\n"
+    "-- the page's templates' handlers (v74, outermost first), then its own; tfe_ext.page: the page they're for. True when an\n"
+    "-- \"input\" handler said it handled the key.\n"
+    "function tfe_ext.fire(page, event, document, ...)\n"
+    "    if event == \"load\" then\n"
+    "        tfe_ext.loading = nil\n"
+    "        tfe_ext.docs[page] = document\n"
+    "        tfe_ext_wrap_shop()\n"
+    "        -- (review) the shop's record starts afresh at the main menu (Taffer's Engine's own extension of it serves this\n"
+    "        -- helper there); a mission's start tells and empties it, so the next briefing's shop starts empty too\n"
+    "        if page == \"main\" and type(tfe_call) == \"function\" then tfe_call(\"engine.shop_move\", \"reset\") end\n"
+    "    end\n"
     "    tfe_ext.page = page\n"
+    "    local done = false\n"
     "    local chain = tfe_ext.tpls[page]\n"
-    "    if chain ~= nil then for _, t in ipairs(chain) do tfe_ext_run(t, event, document) end end\n"
-    "    tfe_ext_run(page, event, document)\n"
+    "    if chain ~= nil then for _, t in ipairs(chain) do if tfe_ext_run(t, event, document, ...) then done = true end end end\n"
+    "    if tfe_ext_run(page, event, document, ...) then done = true end\n"
+    "    if event == \"load\" then tfe_ext_listen(page, document) end\n"
     "    if event == \"load\" or event == \"show\" then tfe_ext_ask_ready(page, document) end\n"
+    "    return done\n"
     "end\n";
 
 // a Lua long string holding text, at the lowest level text doesn't close (a newline after the opening bracket is skipped
@@ -2733,12 +2830,12 @@ static int SettingsStateText(char *body, size_t bn)
     int n = _snprintf_s(body, bn, _TRUNCATE,
         "return { version = \"%s\", file = %s, chain = %s,\n"
         "  unsaved = %s, plugins = { %s },\n"
-        "  feat = { pictures = %s, overlay = %s, icons = %s, lists = %s, menu = %s, lua = %s, ext = %s, items = %s, frame = %s, bitmaps = %s, keep = %s, dds = %s, menukeep = %s, handlers = %s, alpha = %s, mappages = %s, scripts = %s, keys = %s, tabs = %s, lang = %s, ready = %s } }\n",
+        "  feat = { pictures = %s, overlay = %s, icons = %s, lists = %s, menu = %s, lua = %s, ext = %s, items = %s, frame = %s, bitmaps = %s, keep = %s, dds = %s, menukeep = %s, handlers = %s, alpha = %s, mappages = %s, scripts = %s, keys = %s, tabs = %s, lang = %s, ready = %s, mission = %s, objectives = %s } }\n",
         TFE_VERSION, fileQ, chainQ,
         g_tsUnsaved ? "true" : "false", plug,
         (f & FEAT_PICTURES) ? "true" : "false", (f & FEAT_OVERLAY) ? "true" : "false", (f & FEAT_ICONS) ? "true" : "false",
         (f & FEAT_LISTS) ? "true" : "false", (f & FEAT_MENU) ? "true" : "false", (f & FEAT_LUA) ? "true" : "false",
-        (f & FEAT_EXT) ? "true" : "false", (f & FEAT_OVL_ITEMS) ? "true" : "false", (f & FEAT_OVL_FRAME) ? "true" : "false", (f & FEAT_OVL_BITMAPS) ? "true" : "false", (f & FEAT_OVL_KEEP) ? "true" : "false", (f & FEAT_DDS32) ? "true" : "false", (f & FEAT_OVL_MENU) ? "true" : "false", (f & FEAT_OVL_HANDLERS) ? "true" : "false", (f & FEAT_OVL_ALPHA) ? "true" : "false", (f & FEAT_MAP_PAGES) ? "true" : "false", (f & FEAT_SQUIRREL) ? "true" : "false", (f & FEAT_KEYS) ? "true" : "false", (f & FEAT_TABS) ? "true" : "false", (f & FEAT_LANG) ? "true" : "false", (f & FEAT_READY) ? "true" : "false");
+        (f & FEAT_EXT) ? "true" : "false", (f & FEAT_OVL_ITEMS) ? "true" : "false", (f & FEAT_OVL_FRAME) ? "true" : "false", (f & FEAT_OVL_BITMAPS) ? "true" : "false", (f & FEAT_OVL_KEEP) ? "true" : "false", (f & FEAT_DDS32) ? "true" : "false", (f & FEAT_OVL_MENU) ? "true" : "false", (f & FEAT_OVL_HANDLERS) ? "true" : "false", (f & FEAT_OVL_ALPHA) ? "true" : "false", (f & FEAT_MAP_PAGES) ? "true" : "false", (f & FEAT_SQUIRREL) ? "true" : "false", (f & FEAT_KEYS) ? "true" : "false", (f & FEAT_TABS) ? "true" : "false", (f & FEAT_LANG) ? "true" : "false", (f & FEAT_READY) ? "true" : "false", (f & FEAT_MISSION) ? "true" : "false", (f & FEAT_OBJECTIVES) ? "true" : "false");
     return n > 0;
 }
 // --- Settings the mods and plugins declare (v59): the settings page's Mods tab ---------------------------------------------
@@ -3135,6 +3232,7 @@ static void MsSet(const char *full, const char *val, char *msg, size_t mn)
     Log("settings: %s=%s%s", canon, norm, ok ? "" : " (ERROR tfengine.txt not written)");
     strcpy_s(msg, mn, "ok");
     PluginFireOwner(owner, TFE_EV_SETTING, key);
+    EvSettingChanged(canon);   // v76: TfSetting, the page event "setting"
 }
 // engine.modsettings: the Lua source of the declared settings, owners in the mod list's order and then the plugins':
 // "return { owners = { { name, title, rows = { { heading } | { key, label, type, value, help, choices | min, max, step } } } },
@@ -3927,6 +4025,7 @@ static void LangReloadWrap(void *tr)   // the game reads its languages again: th
 {
     g_langNext(tr);
     LangAddMods(tr);
+    InterlockedIncrement(&g_langSeq);   // v76: the page event "language"
 }
 static void LangStart(void)   // the menus' first file: the mods are mounted, the menu route is up
 {
@@ -3969,24 +4068,28 @@ static int g_readyOn, g_readyErr, g_readyLogged;
 // changes wait for the context's next outer update; a page closed during a send isn't sent to.
 static volatile LONG g_askSeq, g_loadSeq;
 static int g_updDepth, g_sendDepth, g_viewsFlag;   // game thread only
-typedef struct { void *ctx; LONG ask, load; int pending, run, warned; } ReadyCtx;
+typedef struct { void *ctx; LONG ask, load, set, lang; int pending, run, warned; } ReadyCtx;
 static ReadyCtx g_readyCtx[8];
 static ReadyCtx *ReadySlot(void *ctx)
 {
     for (int i = 0; i < 8; i++) if (g_readyCtx[i].ctx == ctx) return &g_readyCtx[i];
-    for (int i = 0; i < 8; i++) if (!g_readyCtx[i].ctx) { g_readyCtx[i].ctx = ctx; return &g_readyCtx[i]; }
+    for (int i = 0; i < 8; i++) if (!g_readyCtx[i].ctx) {   // (review) a new context hears only the changes after it
+        g_readyCtx[i].ctx = ctx; g_readyCtx[i].set = g_setSeq; g_readyCtx[i].lang = g_langSeq;
+        return &g_readyCtx[i];
+    }
     return NULL;   // more contexts than that: none of the game's (logged once by the caller)
 }
 
 // the "tfe_ready" spec: its id, flags and type (a copy: inline, short), 0 when Rml has no such type yet
-static int ReadySpec(unsigned short *id, unsigned long long str[4], unsigned char *intr, unsigned char *bub, int *phase)
+static int ReadySpec(const char *name, unsigned short *id, unsigned long long str[4], unsigned char *intr, unsigned char *bub, int *phase)
 {
+    size_t want = strlen(name);   // short names only (inline in the std::string: under 16)
     unsigned char **vec = *(unsigned char ***)(g_exe + RVA_RML_EVSPECS);   // std::vector<EventSpecification>*
     if (!vec || !vec[0]) return 0;
     for (unsigned char *sp = vec[0]; sp + 0x30 <= vec[1]; sp += 0x30) {
         size_t len = *(size_t *)(sp + 0x18), cap = *(size_t *)(sp + 0x20);
         const char *t = cap > 15 ? *(const char **)(sp + 8) : (const char *)(sp + 8);
-        if (len != 9 || cap > 15 || memcmp(t, "tfe_ready", 9) != 0) continue;
+        if (len != want || cap > 15 || memcmp(t, name, want) != 0) continue;
         *id = *(unsigned short *)sp; memcpy(str, sp + 8, 32);
         *intr = sp[0x28]; *bub = sp[0x29]; *phase = *(int *)(sp + 0x2C);
         return 1;
@@ -4001,10 +4104,10 @@ static void **ReadyDocs(unsigned char *root, ptrdiff_t *n)
     if (*n < 0) *n = 0;
     return b;
 }
-static void ReadySend(void *ctx)
+static void ReadySend(void *ctx, const char *name)   // name: tfe_ready, tfe_setting, tfe_language (v76)
 {
     unsigned short id; unsigned long long type[4]; unsigned char intr, bub; int phase;
-    if (!ReadySpec(&id, type, &intr, &bub, &phase)) return;
+    if (!ReadySpec(name, &id, type, &intr, &bub, &phase)) return;
     unsigned char *root = *(unsigned char **)((unsigned char *)ctx + OFF_CTX_ROOT);
     if (!root) return;
     ptrdiff_t n;
@@ -4020,7 +4123,7 @@ static void ReadySend(void *ctx)
         if (!docs[i] || k == m) continue;
         ((RmlDispatchFn)(g_exe + RVA_RML_DISPATCH))(docs[i], id, type, params, intr, bub, phase);
     }
-    if (!g_readyLogged) { g_readyLogged = 1; Log("page extensions: the first \"ready\" sent (%d open pages)", (int)n); }
+    if (!g_readyLogged && name[4] == 'r') { g_readyLogged = 1; Log("page extensions: the first \"ready\" sent (%d open pages)", (int)n); }
 }
 static unsigned char RmlViewsWrap(void *views, void *model, void *dirty)   // game thread
 {
@@ -4031,6 +4134,7 @@ static unsigned char RmlViewsWrap(void *views, void *model, void *dirty)   // ga
     }
     return changed;
 }
+static void HooksLate(void);
 static unsigned char RmlUpdateWrap(void *ctx)   // game thread (the menus' frame, and other callers)
 {
     LONG ask = g_askSeq, load = g_loadSeq;   // an ask or load during this update waits for the next one
@@ -4040,23 +4144,266 @@ static unsigned char RmlUpdateWrap(void *ctx)   // game thread (the menus' frame
     g_updDepth--;
     int changed = g_viewsFlag;
     g_viewsFlag = saved;
+    if (g_updDepth == 0 && g_sendDepth == 0) HooksLate();   // v76: the mission end's and the objectives' slots, once their services answer
     if (!g_readyOn) return r;
     ReadyCtx *c = ReadySlot(ctx);
     if (!c) { if (!g_readyErr++) Log("page extensions: more than 8 menu contexts - \"ready\" left out for the rest"); return r; }
     if (g_updDepth > 0 || g_sendDepth > 0) { c->pending |= changed; return r; }   // nested: the outer update sends
     int send = changed || c->pending || c->ask != ask || c->load != load;
-    c->ask = ask; c->load = load; c->pending = 0;
+    LONG set = g_setSeq, lang = g_langSeq;
+    int sendSet = c->set != set, sendLang = c->lang != lang;
+    c->ask = ask; c->load = load; c->pending = 0; c->set = set; c->lang = lang;
+    if (sendSet || sendLang) {   // v76: page events "setting" / "language" (each context once per change)
+        g_sendDepth++;
+        __try { if (sendSet) ReadySend(ctx, "tfe_setting"); if (sendLang) ReadySend(ctx, "tfe_language"); }
+        __except (EXCEPTION_EXECUTE_HANDLER) { if (!g_readyErr++) Log("ERROR page extensions: sending an event failed (exception %08lX) - off", GetExceptionCode()); g_readyOn = 0; }
+        g_sendDepth--;
+        if (!g_readyOn) return r;
+    }
     if (!send) { c->run = 0; return r; }
     if (changed && ++c->run == 300 && !c->warned) {   // about 5 s of updates in a row with changed data
         c->warned = 1;
         Log("page extensions: \"ready\" has come on %d menu updates in a row (a handler adding data-bound elements?)", c->run);
     }
     g_sendDepth++;
-    __try { ReadySend(ctx); }
+    __try { ReadySend(ctx, "tfe_ready"); }
     __except (EXCEPTION_EXECUTE_HANDLER) { if (!g_readyErr++) Log("ERROR page extensions: sending \"ready\" failed (exception %08lX) - off", GetExceptionCode()); g_readyOn = 0; }
     g_sendDepth--;
     return r;
 }
+// --- v76 (1.11.0): more events ------------------------------------------------------------------------------------------
+// Script messages to the player (Garrett), as TfAction: TfMission (start / load / end with a reason), TfObjective (a
+// goal's state or visibility changed), TfSetting (a mod's setting changed), TfShop (at a mission's start, each item
+// bought or sold back in its shop). Page events (the helper's): setting (tfe_setting) and language (tfe_language) are
+// sent by RmlUpdateWrap like tfe_ready; hide / close / input / buy / sell are the helper's own (Rml's hide and unload
+// events, keydown, a wrap of thief.loadout_move_merchandise).
+typedef struct { void *v; int type, pad; } EvParm;   // cMultiParm: 1 int, 2 float, 3 string, 4 vector, 5 object
+static int g_evVerbose = 3;   // the first 3 messages logged (every one with verbose logging)
+// send = 1: the script manager's SendMessage2 (vt+0xD0: the handlers run now; the mission's end, after which nothing
+// posted would arrive); 0: PostMessage2 (vt+0xD8, as TfAction). data: s1 (a string) or i1; data2 i2; data3 i3.
+static long ScriptMsg(int send, const char *name, const char *s1, int i1, int i2, int i3)
+{
+    if (!RVA_SCRIPTMAN_PTR || !RVA_PLAYER_OBJ || !RVA_GAME_ALLOC) return -1;   // (review) not found in this game build
+    void **sm = *(void ***)(g_exe + RVA_SCRIPTMAN_PTR);
+    int player = *(int *)(g_exe + RVA_PLAYER_OBJ);
+    if (!sm || player <= 0) return -1;   // not in a mission
+    void *alloc = g_exe + RVA_GAME_ALLOC;
+    char *str = NULL;
+    long r = -1;
+    __try {
+        if (s1) {
+            size_t n = strlen(s1);
+            str = (char *)((void *(*)(void *, size_t))(*(void ***)alloc)[0x18 / 8])(alloc, n + 1);
+            if (str) memcpy(str, s1, n + 1);
+        }
+        if (!s1 || str) {
+            EvParm d1 = { s1 ? (void *)str : (void *)(INT_PTR)i1, s1 ? 3 : 1, 0 }, d2 = { (void *)(INT_PTR)i2, 1, 0 }, d3 = { (void *)(INT_PTR)i3, 1, 0 };
+            if (send) {
+                typedef long (*SendFn)(void *, EvParm *, int, int, const char *, EvParm *, EvParm *, EvParm *, unsigned);
+                EvParm reply = { NULL, 1, 0 };
+                r = ((SendFn)(*(void ***)sm)[0xD0 / 8])(sm, &reply, 0, player, name, &d1, &d2, &d3, 0);
+                if (reply.type > 2 && reply.type != 5 && reply.v) ((void (*)(void *, void *))(*(void ***)alloc)[0x28 / 8])(alloc, reply.v);   // as Squirrel's SendMessage frees it
+            } else {
+                typedef long (*PostFn)(void *, int, int, const char *, EvParm *, EvParm *, EvParm *, unsigned);
+                r = ((PostFn)(*(void ***)sm)[0xD8 / 8])(sm, 0, player, name, &d1, &d2, &d3, 8);
+            }
+        }
+    } __except (EXCEPTION_EXECUTE_HANDLER) { r = -2; }
+    if (str) __try { ((void (*)(void *, void *))(*(void ***)alloc)[0x28 / 8])(alloc, str); } __except (EXCEPTION_EXECUTE_HANDLER) { }
+    if (r == -2) Log("ERROR events: %s to the player faulted", name);
+    else if (g_evVerbose > 0 || g_verbose) { g_evVerbose--; Log("events: %s %s / %d / %d to the player (%d)", name, s1 ? s1 : "", s1 ? i2 : i1, s1 ? i3 : i2, player); }
+    return r;
+}
+
+// --- the shop's moves (the helper: tfe_call("engine.shop_move", objid, dir | "reset")), told at the mission's start
+#define SHOP_MAX 96
+static struct { int obj, n; } g_shopMove[SHOP_MAX];
+static int g_shopMoves;
+static void ShopMove(int obj, int dir)
+{
+    for (int i = 0; i < g_shopMoves; i++) if (g_shopMove[i].obj == obj) { g_shopMove[i].n += dir; return; }
+    if (g_shopMoves < SHOP_MAX) { g_shopMove[g_shopMoves].obj = obj; g_shopMove[g_shopMoves].n = dir; g_shopMoves++; }
+}
+static void ShopTell(void)   // TfShop: data = the item (an archetype's object id), data2 = how many bought (- sold back)
+{
+    for (int i = 0; i < g_shopMoves; i++) if (g_shopMove[i].n) ScriptMsg(0, "TfShop", NULL, g_shopMove[i].obj, g_shopMove[i].n, 0);
+    g_shopMoves = 0;
+}
+
+// --- the mission: start / load (each sim frame) and end (the loop manager's ChangeMode) ------------------------------
+// A mission runs while the player object exists; sim time is 0 at its start and a saved game's own after a load
+// (RVA_FN_LOADSAVE, wrapped). Told after a sim frame (the sim-time loop client's frame message, RVA_FN_SIMTIME_MSG:
+// only while a mission runs, never in the menus), so the scripts have begun and the message arrives in play.
+// (The menus' update doesn't run in play: the first test, 19 December 2026, got "start" only when the pause menu opened.)
+typedef long (*LoadSaveFn)(void *path);
+static LoadSaveFn volatile g_loadSaveNext;
+static volatile LONG g_misLoaded;
+static int g_misPlayer, g_misLastSim, g_misOn;
+// TfObjective changes wait here until the sim frame's end (posted then) or the mission's end (sent before "end"), so the
+// last goal's change isn't lost when it ends the mission in the same frame (review: a posted message still queued at the
+// end never arrives)
+#define OBJ_Q 32
+static struct { int g, st, vis; } g_objQ[OBJ_Q];
+static int g_objN;
+static void ObjFlush(int send)
+{
+    int n = g_objN, i;
+    struct { int g, st, vis; } q[OBJ_Q];
+    for (i = 0; i < n; i++) { q[i].g = g_objQ[i].g; q[i].st = g_objQ[i].st; q[i].vis = g_objQ[i].vis; }
+    g_objN = 0;   // a handler's own changes queue afresh
+    for (i = 0; i < n; i++) ScriptMsg(send, "TfObjective", NULL, q[i].g, q[i].st, q[i].vis);
+}
+// the mission's end: told once (cleared first: a handler that ends the mission again comes back here), its waiting
+// objective changes sent before it so the handlers run before the mission stops
+static void MissionEnd(int reason)
+{
+    g_misPlayer = 0;
+    ObjFlush(1);
+    ScriptMsg(1, "TfMission", "end", 0, reason, 0);
+}
+static long LoadSaveWrap(void *path)
+{
+    // (review) a load that doesn't pass EndMission (quick load, a plugin's own call): the running mission ends here
+    if (g_misOn && g_misPlayer && *(int *)(g_exe + RVA_PLAYER_OBJ) > 0) MissionEnd(3);
+    long hr = g_loadSaveNext(path);
+    if (hr >= 0) InterlockedExchange(&g_misLoaded, 1);
+    return hr;
+}
+static void MissionTick(void)   // after each sim frame (game thread)
+{
+    HooksLate();
+    if (!g_misOn) return;
+    int player = *(int *)(g_exe + RVA_PLAYER_OBJ);
+    if (player <= 0) { g_misPlayer = 0; return; }
+    int sim = *(int *)(g_exe + RVA_SIM_TIME_MS);
+    if (sim <= 0) return;   // not run yet (a new mission's first frames, a restart)
+    int loaded = (int)InterlockedExchange(&g_misLoaded, 0);
+    if (g_misPlayer == 0 || loaded || sim < g_misLastSim) {
+        ScriptMsg(0, "TfMission", loaded ? "load" : "start", 0, 0, 0);
+        if (loaded) g_shopMoves = 0; else ShopTell();
+        g_objN = 0;   // none of the last mission's
+    }
+    g_misPlayer = player; g_misLastSim = sim;
+    if (g_objN) ObjFlush(0);
+}
+typedef long long (*SimMsgFn)(void *, int, unsigned *);
+static SimMsgFn volatile g_simMsgNext;
+static long long SimMsgWrap(void *self, int msg, unsigned *data)   // the sim-time loop client's messages (game thread)
+{
+    long long r = g_simMsgNext(self, msg, data);
+    if (msg == 0x40) __try { MissionTick(); } __except (EXCEPTION_EXECUTE_HANDLER) { if (g_misOn) { g_misOn = 0; Log("ERROR events: the mission's frame check faulted (exception %08lX) - TfMission / TfShop off", GetExceptionCode()); } }
+    return r;
+}
+// reason: 1 won (MISSION_COMPLETE), 2 died (player mode 7), 3 restart or load, 0 any other end (quit, the menu)
+typedef long long (*LoopModeFn)(void *, int, const void *);
+static LoopModeFn volatile g_loopModeNext;
+static long long LoopModeWrap(void *self, int kind, const void *desc)   // game thread
+{
+    // only a mission the scripts were told of ("start" / "load"): a saved game loaded from the main menu passes here too,
+    // its player object already made (test 2, 19 December 2026: "end 0" before the "load")
+    if (g_misOn && g_misPlayer && kind == 2 && desc == (const void *)(g_exe + RVA_LOOP_ENDDESC) && *(int *)(g_exe + RVA_PLAYER_OBJ) > 0) {
+        int reason = 0;
+        __try {
+            void **q = QuestIface();
+            if (q) { if (QuestExists(q, "MISSION_COMPLETE") && QuestGet(q, "MISSION_COMPLETE")) reason = 1; QuestRelease(q); }
+            unsigned char *pm = *(unsigned char **)(g_exe + RVA_PLAYER_MODE_PTR);
+            if (!reason && pm && *(int *)(pm + OFF_PMODE_MODE) == 7) reason = 2;
+            if (!reason && *(int *)(g_exe + RVA_END_NEXT) == 0x12) reason = 3;
+        } __except (EXCEPTION_EXECUTE_HANDLER) { }
+        MissionEnd(reason);
+    }
+    return g_loopModeNext(self, kind, desc);
+}
+
+// --- objectives: the quest data's local Set / Create (vt+0xA8 / +0xA0: every change ends there, the network forwarders
+// at +0x20 / +0x18 jump to them; Taffer's Co-op swaps those two, so these stay clear of it) -------------------------------
+typedef int (*QLocalSetFn)(void *, const char *, int);
+typedef int (*QLocalCreateFn)(void *, const char *, int, int);
+static QLocalSetFn volatile g_qLocalSetNext;
+static QLocalCreateFn volatile g_qLocalCreateNext;
+static int ObjGoal(const char *n, int *visible)   // goal_state_N / goal_visible_N -> N, else -1
+{
+    const char *d;
+    if (!n) return -1;
+    if (_strnicmp(n, "goal_state_", 11) == 0) { d = n + 11; *visible = 0; }
+    else if (_strnicmp(n, "goal_visible_", 13) == 0) { d = n + 13; *visible = 1; }
+    else return -1;
+    if (*d < '0' || *d > '9') return -1;
+    int g = 0;
+    for (; *d >= '0' && *d <= '9' && g < 100000; d++) g = g * 10 + (*d - '0');
+    return *d ? -1 : g;
+}
+static void ObjTell(void *q, int g)   // TfObjective: data = the goal, data2 = its state, data3 = visible (0 / 1)
+{
+    char a[40], b[40];
+    _snprintf_s(a, sizeof a, _TRUNCATE, "goal_state_%d", g); _snprintf_s(b, sizeof b, _TRUNCATE, "goal_visible_%d", g);
+    int st = QuestExists((void **)q, a) ? QuestGet((void **)q, a) : 0, vis = QuestExists((void **)q, b) ? QuestGet((void **)q, b) : 0;
+    if (g_objN < OBJ_Q) { g_objQ[g_objN].g = g; g_objQ[g_objN].st = st; g_objQ[g_objN].vis = vis; g_objN++; }
+    else ScriptMsg(0, "TfObjective", NULL, g, st, vis);   // a full queue: posted at once
+}
+static int QLocalSetWrap(void *q, const char *n, int v)
+{
+    int vis, g = g_misPlayer ? ObjGoal(n, &vis) : -1, old = 0, had = 0;
+    if (g >= 0) __try { had = QuestExists((void **)q, n); old = had ? QuestGet((void **)q, n) : 0; } __except (EXCEPTION_EXECUTE_HANDLER) { g = -1; }
+    int r = g_qLocalSetNext(q, n, v);
+    if (g >= 0 && (!had || old != v)) ObjTell(q, g);
+    return r;
+}
+static int QLocalCreateWrap(void *q, const char *n, int v, int type)
+{
+    int vis, g = g_misPlayer ? ObjGoal(n, &vis) : -1, old = 0, had = 0;
+    if (g >= 0) __try { had = QuestExists((void **)q, n); old = had ? QuestGet((void **)q, n) : 0; } __except (EXCEPTION_EXECUTE_HANDLER) { g = -1; }
+    int r = g_qLocalCreateNext(q, n, v, type);
+    if (g >= 0 && (!had || old != v)) ObjTell(q, g);
+    return r;
+}
+
+// the loop manager's and the quest data's slots, once their services answer (game thread: the menus' update, MissionTick).
+// Both only with the mission events on: TfObjective goes only to a mission told "start" / "load".
+static int g_hooksLate;   // 0 not yet, 1 done
+static void HooksLate(void)
+{
+    if (g_hooksLate) return;
+    void **loop = NULL, **q = NULL;
+    __try { loop = ServiceIface(RVA_IID_LOOP); q = QuestIface(); } __except (EXCEPTION_EXECUTE_HANDLER) { }
+    if (!loop || !q) { if (loop) QuestRelease(loop); if (q) QuestRelease(q); return; }
+    g_hooksLate = 1;
+    void **lvt = *(void ***)loop, **qvt = *(void ***)q;
+    if (g_misOn && !HookSlot(&lvt[0x40 / 8], (void *)LoopModeWrap, (void *volatile *)&g_loopModeNext, "events (the mission's end: the loop manager's ChangeMode)"))
+        Log("events: no TfMission end (the loop manager's slot)");
+    if (g_misOn && HookSlot(&qvt[0xA8 / 8], (void *)QLocalSetWrap, (void *volatile *)&g_qLocalSetNext, "events (objectives: quest Set)")
+        && HookSlot(&qvt[0xA0 / 8], (void *)QLocalCreateWrap, (void *volatile *)&g_qLocalCreateNext, "events (objectives: quest Create)")) {
+        InterlockedOr(&g_tfeFeat, FEAT_OBJECTIVES);
+        Log("events: TfObjective on");
+    }
+    QuestRelease(loop); QuestRelease(q);
+}
+// settings (MsSet, after a change is saved): TfSetting to the player, and the page event "setting"
+#define SET_RING 32
+static char g_setRing[SET_RING][128];
+static LONG g_setRingSeq[SET_RING];
+static void EvSettingChanged(const char *canon)
+{
+    LONG n = g_setSeq + 1;
+    strcpy_s(g_setRing[n % SET_RING], sizeof g_setRing[0], canon);
+    g_setRingSeq[n % SET_RING] = n;
+    InterlockedExchange(&g_setSeq, n);
+    ScriptMsg(0, "TfSetting", canon, 0, 0, 0);
+}
+static void InstallMission(void)   // DllMain
+{
+    if (!RVA_FN_LOADSAVE || !RVA_SIM_TIME_MS || !RVA_FN_SIMTIME_MSG || !RVA_PLAYER_MODE_PTR || !OFF_PMODE_MODE || !RVA_IID_LOOP || !RVA_LOOP_ENDDESC || !RVA_END_NEXT
+        || !RVA_SCRIPTMAN_PTR || !RVA_PLAYER_OBJ || !RVA_GAME_ALLOC) {
+        Log("events: the game's mission code isn't where expected - no TfMission / TfShop");
+        return;
+    }
+    if (!HookWrap(g_exe + RVA_FN_LOADSAVE, (const unsigned char *)"\x48\x89\x5C\x24\x08", 5, (void *)LoadSaveWrap, (void *volatile *)&g_loadSaveNext, "events (a saved game's load)")) return;
+    if (!HookWrap(g_exe + RVA_FN_SIMTIME_MSG, (const unsigned char *)"\x40\x55\x53\x56\x57", 5, (void *)SimMsgWrap, (void *volatile *)&g_simMsgNext, "events (the sim's frame)")) return;
+    g_misOn = 1;
+    InterlockedOr(&g_tfeFeat, FEAT_MISSION);
+    Log("events: TfMission / TfShop on");
+}
+
 static void InstallReady(void)   // DllMain
 {
     if (!RVA_RML_CTX_UPDATE || !RVA_RML_VIEWS_UPDATE || !RVA_RML_DISPATCH || !RVA_RML_EVSPECS || !OFF_CTX_ROOT || !OFF_ELEM_KIDS || !OFF_ELEM_NONDOM || !(g_tfeFeat & FEAT_MENU)) {
@@ -4073,6 +4420,35 @@ static int LuaDispatch(int argc, const char *const *argv, char *out, size_t on)
 {
     const char *name = argv[0];
     out[0] = 0;
+    if (!_stricmp(name, "engine.shop_move")) {   // v76: the helper's record of the shop's buys / sells (TfShop at the mission's start)
+        if (argc >= 2 && argv[1] && !_stricmp(argv[1], "reset")) { g_shopMoves = 0; strcpy_s(out, on, "ok"); return 1; }
+        if (argc < 3 || !argv[1] || !argv[2]) return 0;
+        int obj = atoi(argv[1]), dir = atoi(argv[2]);
+        if (!obj || !dir) return 0;
+        ShopMove(obj, dir > 0 ? 1 : -1);
+        strcpy_s(out, on, "ok");
+        return 1;
+    }
+    if (!_stricmp(name, "engine.archetype")) {   // v76: an object's archetype id (negative); an archetype's own id; "" when none
+        if (argc < 2 || !argv[1] || !RVA_OBJSRV_PTR) return 0;
+        int obj = atoi(argv[1]), a = obj;
+        if (obj > 0) {
+            void **svc = *(void ***)(g_exe + RVA_OBJSRV_PTR);
+            a = 0;
+            if (svc) __try { a = SsArchetype(svc, obj); } __except (EXCEPTION_EXECUTE_HANDLER) { a = 0; }
+        }
+        if (!a) return 0;   // nil in Lua
+        _snprintf_s(out, on, _TRUNCATE, "%d", a);
+        return 1;
+    }
+    if (!_stricmp(name, "engine.changed")) {   // v76: the settings changed after seq: "<newest seq>\n<mod>.<key>\n..." (the page event "setting")
+        LONG since = (argc >= 2 && argv[1]) ? atol(argv[1]) : 0, now = g_setSeq;
+        size_t o = (size_t)_snprintf_s(out, on, _TRUNCATE, "%ld\n", now);
+        if (since < now - SET_RING) since = now - SET_RING;
+        for (LONG k = since + 1; k <= now && o < on; k++)
+            if (g_setRingSeq[k % SET_RING] == k) { int w = _snprintf_s(out + o, on - o, _TRUNCATE, "%s\n", g_setRing[k % SET_RING]); if (w > 0) o += (size_t)w; }
+        return 1;
+    }
     if (!_stricmp(name, "engine.ready")) {   // v75: the page extensions' "ready" (the helper asks after a page's load / show)
         if (!g_readyOn) return 0;
         InterlockedIncrement(&g_askSeq);
@@ -4443,4 +4819,5 @@ static void EngineFeatures(void)
     InstallMenuTabs();              // v74 (after v50: needs the menu route)
     InstallLang();                  // v74 (needs the menu route)
     InstallReady();                 // v75 (needs the menu route)
+    InstallMission();               // v76
 }

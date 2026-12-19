@@ -24,6 +24,8 @@ local HELP = {
     mappages = "Mods can put map pages anywhere among a mission's pages and hide others; the game showed only its first-to-last run, so new pages went at either end. Off: this game version moved the code it needs.",
     tabs = "Mods can add tabs to the pause menu beside Objectives and Map and to Options (the game's tabs are painted into their frames), and buttons to the main menu, Extras and the pause menu. Off: the mods' menu pages are off.",
     ready = "Page extensions can work on a page's rows made from the game's data (the objectives, the shop's lists) once they exist, and again when they change: the game makes them after the page has loaded. Off: this game version moved the code it needs, and such handlers don't run.",
+    mission = "Mods' scripts hear when a mission starts, is loaded from a save or ends (and how: won, died, restarted), and what was bought in its shop. The game's scripts couldn't tell a new mission from a loaded one. Off: this game version moved the code it needs.",
+    objectives = "Mods' scripts hear when an objective is done, failed, shown or hidden. Off: this game version moved the code it needs.",
     lang = "Mods' own text in every language (their localization files): the game reads its languages before the mods are loaded, so the engine has it read them again. Off: a mod's text shows as its $ name.",
     scripts = "Mods' scripts can ask the engine through a TfEngine table: its version, settings (read and change them), a line in its log, and what plugins offer the menus. The game's scripts couldn't reach it at all. Off: this game version moved the code it needs.",
     alpha = "Overlay items made from pictures with soft edges, shadows or see-through parts show them as drawn; the game kept little more than the fully opaque pixels. Off: this game version moved the code it needs.",
@@ -246,6 +248,8 @@ function tfe.render()
             .. row("menu", "Menu pages from mods", on(f.menu), false)
             .. row("ext", "Page extensions", on(f.ext), false)
             .. row("ready", "Page extensions: rows ready", on(f.ready), false)
+            .. row("mission", "Mission events for scripts", on(f.mission), false)
+            .. row("objectives", "Objective events for scripts", on(f.objectives), false)
             .. row("lua", "Settings page", on(f.lua), false)
             .. row("scripts", "Engine calls from scripts", on(f.scripts), false)
             .. row("keys", "Keys for mods' actions", on(f.keys), false)

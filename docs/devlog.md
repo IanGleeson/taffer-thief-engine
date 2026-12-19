@@ -837,3 +837,65 @@ the chosen difficulty's objectives are in. A timer from the page side (an RCSS a
   on the settings page's Engine tab ("Page extensions: rows ready"); the type copy 8-byte aligned; an emptied handler list
   doesn't count. Left: a template page's listener keeps the page name from its first show (fire_tpl picks the top page;
   older code, unchanged).
+
+### 1.11.0: more events (v76; 19 December 2026; branch more-events)
+
+User: "add all of the events you listed" (after 1.10.0's "ready"): page hide / close, settings changed for pages,
+mission start / end / load for scripts, the shop's buys and sells, objective changes, language changed, keys and gamepad
+buttons for pages.
+- Page events (the helper, rewritten as one Lua file round-tripped into EM_HELPER): `hide` / `close` are Rml's own hide
+  and unload events on the document; `input` a capture-phase keydown listener mapping Rml key identifiers (looked up in
+  rmlui.key_identifier, a missing name left out) to actions, a handler's `true` stops the event; `buy` / `sell` a wrap of
+  thief.loadout_move_merchandise (shop.buy / shop.sell call it with +1 / -1 and it returns success), on the shop page's
+  handlers; `setting` / `language` custom events tfe_setting / tfe_language sent by RmlUpdateWrap like tfe_ready (each
+  context once per change; the keys from tfe_call("engine.changed", seq), a ring of 32). Handlers get extra arguments;
+  listeners are added at a page's load for the events it has handlers for.
+- Script messages to the player: ScriptMsg (PostMessage2 vt+0xD8 as TfAction, or SendMessage2 vt+0xD0 with a reply
+  cMultiParm, as Squirrel's SendMessage thunk 0x2C7870 calls it). TfMission start / load from MissionTick (after
+  each sim frame since test 1, below: player object set, sim time > 0; "load" when RVA_FN_LOADSAVE returned success since,
+  "start" when the player object was unset or sim time went back); TfMission end from the loop manager's ChangeMode slot
+  (vt+0x40, kind 2 with EndMission's mode description), sent so the handlers run before the mission stops; reason 1 won
+  (MISSION_COMPLETE), 2 died (player mode 7), 3 restart / load (end action 0x12), 0 other. Co-op patches EndMission's
+  entry for its death gate, so the engine stays off it. TfObjective from the quest data's local Set / Create (vt+0xA8 /
+  +0xA0; co-op swaps the forwarders at +0x20 / +0x18 and checks they point into the exe, so those stay untouched), only
+  while a mission runs. TfSetting from MsSet. TfShop at "start": the helper's shop record (engine.shop_move; reset at a
+  briefing's load).
+- Sigs 59 -> 66 (67 after test 1) (loop IID, EndMission's mode description, the end action, LoadSave, sim time, player mode + offset;
+  all found in 6B1C7F6F). FEAT_MISSION, FEAT_OBJECTIVES, Engine tab rows.
+- Test 1 in the game (New Game, Bafford): every page event came (load / show / hide / close, input with action names,
+  buy x2 / sell, language) and TfMission end 0 reached the script. Two faults: TfMission start (and TfShop) came only when
+  the pause menu opened, because Context::Update doesn't run in play; posted then, they were still queued when the
+  mission ended. Fixed: MissionTick runs after the sim-time loop client's frame message (0x1AC9C0, msg 0x40: each sim
+  frame, only while a mission runs; sig 67, RVA_FN_SIMTIME_MSG), Context::Update only installs the late slots. And the
+  sale was recorded as object 1411 (the bought item) against the purchase's 754 (the shop's ware): the helper now asks
+  tfe_call("engine.archetype", objid) before the game's call (selling the last one removes the item) and records the
+  archetype; buy / sell handlers get it after the objid. "language" also comes once at the start (the game's own reload).
+- Test 2 (New Game with a buy x2 / sell x1 and a scripted death; File 6 load and Restart): start, TfShop -127 (Broadhead)
+  x1, TfObjective 1 / 0, TfSetting, end 2; load, end 3, start after the restart; the page "setting" on the main menu (set
+  from "ready": a change in the page's own "load" handler comes before its listener). One fault: a saved game loaded from
+  the main menu passed the end hook (player object made, kind 2 with the same description) and sent "end 0" before its
+  "load". Fixed: "end" only while a mission was told "start" / "load" (g_misPlayer set).
+- Review (subagent, after test 2) and fixes:
+  - "end" could come back into itself: a handler that ends the mission again reached LoopModeWrap with g_misPlayer still
+    set. MissionEnd clears it before sending.
+  - TfObjective was posted at once: a goal done in the moment the mission ends was still queued at "end" and lost.
+    Changes now wait in a queue of 32 (a full queue posts at once), posted after the sim frame, or sent before "end".
+  - A load that doesn't pass EndMission (quick load, co-op's own LoadSave call) left the mission "running", so the
+    saved game's restored goal values came as TfObjective. LoadSaveWrap ends a running mission first ("end" 3).
+  - The shop record was reset at the briefing's load, but the helper only reaches pages a mod extends, and Taffer's
+    Engine doesn't extend pre_goals: with no other mod, two New Games added up. Reset at the main menu's load (tfengine
+    extends main); a mission's start empties it anyway.
+  - The shop wrap counted a 0 result as success (Lua) and returned only the first value: now nil / false / 0 are a
+    failure and every value is passed back. tfe_ext.docs[page] is cleared at the page's unload (buy / sell handlers
+    never get a closed shop page).
+  - A context first seen after a setting or language change got "setting" / "language" for it: a new context now
+    starts at the current counts (this may also have been the "language" seen at the start in test 1).
+  - The quest slots are hooked only with the mission events on (else "TfObjective on" was shown and nothing came).
+    ScriptMsg checks its addresses. engine.archetype gives nil when there is none. EngineSigFeature names the v74-v76
+    sigs. Docs: the input limit on pages with a body key handler, buy / sell after the last one sold, TfSetting's
+    sources, TfShop after a restart / load, comments.
+  - Checked, not a fault: reason 3 can't be stale. RVA_END_NEXT is the metagame's state (0x436DB0): its case 0x12
+    sets 3 at once, so a later quit doesn't read 0x12.
+  - Open (not run since the review fixes): the won path (end 1), a quick load during a mission, a failed buy, and
+    co-op's client, whose shop run starts a mission for a moment before loading the host's save (that run gets "start"
+    and the TfShop record; the real mission then gets "load").

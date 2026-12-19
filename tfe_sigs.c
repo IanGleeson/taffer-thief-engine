@@ -202,6 +202,17 @@ static const char *EngineSigFeature(const char *name)
         { "OFF_KEX_TAIL", "the Kex console commands" }, { "RVA_KEX_ARGS_PTR", "the Kex console commands" },
         { "RVA_CMD_SETS", "the Dark console commands" }, { "RVA_CMD_TABLE", "the Dark console commands" }, { "RVA_CMD_COUNTS", "the Dark console commands" },
         { "RVA_IID_QUESTDATA", "quest values" }, { "RVA_SERVICE_MGR", "the game's services" },
+        { "RVA_LUA_STATE_PTR", "tfe_call for the menus" }, { "RVA_LUA_SETSTR", "tfe_call for the menus" },
+        { "RVA_LUA_STRNEW", "tfe_call for the menus" }, { "RVA_LUA_CHECKSTACK", "tfe_call for the menus" },
+        { "RVA_FN_LANG_GET", "mods' text in every language" }, { "RVA_FN_LANG_RELOAD", "mods' text in every language" },
+        { "RVA_FN_LANG_FILE", "mods' text in every language" },
+        { "RVA_RML_CTX_UPDATE", "the page event \"ready\"" }, { "RVA_RML_VIEWS_UPDATE", "the page event \"ready\"" },
+        { "RVA_RML_DISPATCH", "the page event \"ready\"" }, { "RVA_RML_EVSPECS", "the page event \"ready\"" },
+        { "OFF_CTX_ROOT", "the page event \"ready\"" }, { "OFF_ELEM_KIDS", "the page event \"ready\"" }, { "OFF_ELEM_NONDOM", "the page event \"ready\"" },
+        { "RVA_IID_LOOP", "mission events for scripts" }, { "RVA_LOOP_ENDDESC", "mission events for scripts" },
+        { "RVA_END_NEXT", "mission events for scripts" }, { "RVA_FN_LOADSAVE", "mission events for scripts" },
+        { "RVA_SIM_TIME_MS", "mission events for scripts" }, { "RVA_FN_SIMTIME_MSG", "mission events for scripts" },
+        { "RVA_PLAYER_MODE_PTR", "mission events for scripts" }, { "OFF_PMODE_MODE", "mission events for scripts" },
     };
     for (int i = 0; i < (int)(sizeof feat / sizeof feat[0]); i++) if (strcmp(name, feat[i].sig) == 0) return feat[i].feature;
     return "an engine feature";
