@@ -31,6 +31,36 @@ function MySpeed()
 ```
 
 The functions answer at once. After `Set`, the settings page and the mod's menu pages read the new value, and a plugin that owns the setting is told (`TFE_EV_SETTING`). Each `Set` writes `tfengine.txt` and a line in the engine's log, so call it when a value changes, not every frame. Setting an undeclared key to `""` takes it out of the file.
+
+## Messages from the engine (1.11.0)
+
+With Taffer's Engine 1.11.0 the player (Garrett) gets these messages, as it gets `TfAction` for a mod's keys. Put the handler on Garrett (a metaproperty of your own, as for keys). Each comes only during a mission.
+
+| Message | When | `data` | `data2` | `data3` |
+| --- | --- | --- | --- | --- |
+| `TfMission` | the mission has started, been loaded from a saved game, or is ending (after its `"start"` or `"load"`; the handlers run before it stops) | `"start"`, `"load"` or `"end"` | for `"end"`: `1` won (MISSION_COMPLETE), `2` died, `3` restart or load, `0` any other end (quit, the menu) | |
+| `TfObjective` | a goal's state or visibility changed (its quest values `goal_state_N` / `goal_visible_N`) | the goal's number | its state (0 open, 1 done, 2 not needed, 3 failed) | `1` shown, `0` hidden |
+| `TfSetting` | a mod's setting was set on the settings page, by `TfEngine.Set` or by a page's `engine.set` (also when the value stays the same; a plugin's own `SettingPut` doesn't send it) | `"<mod>.<key>"` | | |
+| `TfShop` | at the mission's start, once per item bought or sold back in the shop before it (after a restart, the briefing's shop again; none after a load) | the item (an archetype's object id: `Object.GetName(m.data)`) | how many bought (negative: sold back) | |
+
+```squirrel
+class MyMissionWatch extends SqRootScript
+{
+    function OnTfMission()
+    {
+        local m = message();
+        if (m.data == "start") { /* a new mission: not a saved game */ }
+        else if (m.data == "load") { /* a saved game */ }
+        else if (m.data == "end" && m.data2 == 1) { /* won: the handler runs before the mission stops */ }
+    }
+}
+```
+
+- `"start"` and `"load"` come once the mission has run its first moment, so every script has had `BeginScript`. A restart is a `"start"`. The game's own scripts can't tell a new mission from a loaded one (`BeginScript` and `Sim` come for both).
+- `"end"` is sent, not posted: the handlers run at once, before the mission stops (a posted message would never arrive). Keep them short. A mission end Taffer's Co-op holds back (the client waiting for the host) isn't an end.
+- `TfObjective` comes for changes while the mission runs, not for the values a mission or saved game starts with. It is posted after the moment of play it changed in; a change in the moment the mission ends (the last goal done) comes before `"end"`.
+- A saved game loaded during a mission (the menu, a quick load) ends it first: `"end"` with `3`, then `"load"`.
+
 ## Keys for your mod's actions
 
 Without the engine, a mod can't add actions to Options > Controls: it uses fixed keys, catches them in `DarkOverlay`'s `HandleKey` (letters and digits only), or asks players to edit `user.bnd`. With Taffer's Engine 1.8.0, a mod lists actions in `tfengine/actions.json`; they appear in Controls, are saved like the game's own, and a key press sends `TfAction` to the player with the action's name: see [keys.md](keys.md). A mod that also wants to work without the engine can keep its old way as a fallback, for example when no `TfAction` has come.

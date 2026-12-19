@@ -32,7 +32,20 @@ tfe_ext.on("ready", function(document)       -- once the page's data-bound conte
 end)
 ```
 
-- `tfe_ext.on(event, fn)` adds `fn(document)` for `"load"`, `"show"` or `"ready"`. As with modscript.lua, the mods run from the bottom of the mod list up, so the mod listed first runs last. An error in a handler, or in your file itself, is printed and the others still run.
+- `tfe_ext.on(event, fn)` adds `fn(document, ...)` for one of these events:
+
+| Event | When | Extra arguments |
+| --- | --- | --- |
+| `"load"`, `"show"` | after the page's own `onload` / `onshow` | |
+| `"ready"` | its data-bound content is made, and after changes (1.10.0; below) | |
+| `"hide"` | the page is covered by another or put away (1.11.0) | |
+| `"close"` | the page is closed (1.11.0) | |
+| `"setting"` | a mod's setting changed (1.11.0) | the key, `"<mod>.<key>"` |
+| `"language"` | the game read its languages again (a language change in Options, 1.11.0) | |
+| `"input"` | a key or gamepad button on the page (1.11.0) | the action (`"left"`, `"right"`, `"up"`, `"down"`, `"confirm"`, `"back"`, `"prev"`, `"next"`, `"prev2"`, `"next2"`, `"x"`, `"y"`, `"start"`, `"select"`, `"delete"`) and the Rml event; return `true` when you handled it (the page's focused element doesn't get it; a key handler on the page's `body`, such as the shop's, may still run first when nothing on the page has focus) |
+| `"buy"`, `"sell"` | an item bought or sold in the shop (on the shop page, `pre_shop`, 1.11.0) | the row's `objid` (the shop's ware or the bought item: they differ), then the item's archetype id (negative, the same on both sides; after the last one is sold the `objid` is gone, so use the archetype) |
+
+  These apply to every event. As with modscript.lua, the mods run from the bottom of the mod list up, so the mod listed first runs last. An error in a handler, or in your file itself, is printed and the others still run.
 - The page's own Lua tables (`main`, `shop`, `gscript` ...) are already defined when your file runs, so you can also wrap one of their functions. Save the original first, call it from yours, and only wrap once.
 - When the page loads again, its handlers start afresh from the extension files, so yours aren't added twice, and a mod switched off in the meantime has none.
 - Call `tfe_ext.on` while your file runs, not later from inside a handler.
@@ -53,6 +66,7 @@ The menus' Lua has one function from the engine, `tfe_call(name, ...)`, with tex
 - `tfe_call("shop.rows", list)`: Lua source of one of the shop's lists, `"starting"`, `"cart"` or `"wares"` (1.7.0; [shop.md](shop.md)).
 - `tfe_call("quest.get", name)`: a quest value (the mission's or the campaign's) as text, `nil` when there is none (1.8.0). The menus' Lua has no other way to see what a mod's script has set.
 - `tfe_call("quest.list", prefix)`: every quest value whose name starts with `prefix`, one `name value` per line, the mission's then the campaign's (1.8.0).
+- `tfe_call("engine.archetype", objid)`: an object's archetype id (negative; an archetype gives its own), `nil` when there is none (1.11.0). In the shop, a row's object is the shop's ware on one side and the bought item on the other: their archetype is the same.
 - `tfe_call("tabs.list")`, `tfe_call("entries.list")`: Lua source of every mod's menu tabs and menu entries, in mod-list order (1.9.0; sections 7 and 8; the interface library uses them).
 - `tfe_call("<plugin>.<name>", ...)`: a function a plugin added (docs/plugins.md), e.g. `tfe_call("hello.greet", "Garrett")`.
 

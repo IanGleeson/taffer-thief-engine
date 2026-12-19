@@ -1,4 +1,4 @@
-TAFFER'S ENGINE  1.10.0
+TAFFER'S ENGINE  1.11.0
 ======================
 
 WHAT IT DOES
@@ -83,6 +83,11 @@ WHAT IT DOES
   with the mouse wheel get their pictures. Since 1.8.0, mods' actions
   appear in Options > Controls (see Controls above) and mods' scripts can
   ask the engine for its version and settings and change their own.
+  Since 1.11.0, mods' additions to a page hear when it is hidden or
+  closed, when a setting or the language changes, a key press, and a buy
+  or sale in the shop; mods' scripts hear when a mission starts, is loaded
+  from a saved game or ends (and why), when an objective changes, when a
+  setting changes, and what was bought in the shop.
 
 KNOWN LIMITATIONS
   - Needs the dxgi.dll from Taffer's Engine 1.7.0 or later in the game
@@ -149,4 +154,4 @@ Problems? dxgi.dll's log is tfengine_<number>.log in
   "shop lists", "shop tags", "settings" and "plugins". A plugin may write a log of its own
   there (Taffer's Co-op: tfcoop_<number>.log).
 
-by Taffer - version 1.10.0
+by Taffer - version 1.11.0
