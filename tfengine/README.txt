@@ -1,4 +1,4 @@
-TAFFER'S ENGINE  1.9.0
+TAFFER'S ENGINE  1.11.0
 ======================
 
 WHAT IT DOES
@@ -56,8 +56,8 @@ WHAT IT DOES
               effect. A tab longer than the page scrolls.
     Engine  - what dxgi.dll does in this game: each of its fixes, on or
               off, and where the settings file is.
-    Plugins - the plugins dxgi.dll loaded (see PLUGINS below), with their
-              versions.
+    Plugins - every plugin (see PLUGINS below), on or off. A change counts
+              from the next start of the game.
 
   dxgi.dll also reads menu pages from every mod that is on in Extras >
   Mods (the game only reads its own), runs every mod's modscript.lua (the
@@ -83,6 +83,11 @@ WHAT IT DOES
   with the mouse wheel get their pictures. Since 1.8.0, mods' actions
   appear in Options > Controls (see Controls above) and mods' scripts can
   ask the engine for its version and settings and change their own.
+  Since 1.11.0, mods' additions to a page hear when it is hidden or
+  closed, when a setting or the language changes, a key press, and a buy
+  or sale in the shop; mods' scripts hear when a mission starts, is loaded
+  from a saved game or ends (and why), when an objective changes, when a
+  setting changes, and what was bought in the shop.
 
 KNOWN LIMITATIONS
   - Needs the dxgi.dll from Taffer's Engine 1.7.0 or later in the game
@@ -118,7 +123,12 @@ PLUGINS
   runs, in file name order. A DLL in that folder that isn't a plugin is
   left alone. A plugin is a program with the same rights as the game:
   install only plugins from people you trust. To remove one, delete its
-  DLL. For modders: tfe_api.h and docs/plugins.md in the engine's
+  DLL, or switch it off on the Plugins tab.
+  Taffer's Co-op can download a plugin from a Steam friend's game when
+  you allow it (Accept plugins in its Settings). Those are kept in
+  tfengine\plugins_downloaded, start switched off, and are listed on the
+  Plugins tab with the player they came from; Remove there deletes one at
+  the next start. For modders: tfe_api.h and docs/plugins.md in the engine's
   repository (taffer-thief-engine on GitHub) describe the interface, and
   examples/hello is a small working plugin.
 
@@ -144,4 +154,4 @@ Problems? dxgi.dll's log is tfengine_<number>.log in
   "shop lists", "shop tags", "settings" and "plugins". A plugin may write a log of its own
   there (Taffer's Co-op: tfcoop_<number>.log).
 
-by Taffer - version 1.9.0
+by Taffer - version 1.11.0

@@ -62,11 +62,11 @@ OFF_CTX_ROOT               0xE0       exe @0x0828CA0   # v75: Rml::Context: its 
 OFF_ELEM_KIDS              0x18       exe @0x0828CA7   # v75: Rml::Element: children (std::vector<Element*> begin; end at +8 from it)
 OFF_ELEM_NONDOM            0x30       exe @0x0828CB8   # v75: Rml::Element: how many of the children at the end aren't DOM children
 RVA_RML_VIEWS_UPDATE       0x09025C0  exe  # v75: Rml::DataViews::Update(views, model, dirty variables) -> bool: a data model's views brought up to date, true when one changed (Context::Update calls it per model)
-RVA_IID_LOOP               0x0C8DAB8  exe  # v76 engine (1.11.0): the loop manager's interface id (EndMission 0x438550 asks for it; vt+0x40 ChangeMode(kind, const mode desc *))
-RVA_LOOP_ENDDESC           0x0F54C20  exe  # v76: the mode description EndMission passes (kind 2): the mission ends
-RVA_END_NEXT               0x19D0A5C  exe  # v76: int: where the mission's end leads, set by EndAction 0x4385B0 (table 0xCB9E68: 0 -> 2 menu, 1 -> 3 new mission, 2 -> 0x12 restart / load, 3 -> 0x13)
-RVA_FN_LOADSAVE            0x043FC00  exe  # v76: HRESULT(path): a saved game loaded (the menus' load, quick load) - co-op's entry of the same name
-RVA_SIM_TIME_MS            0x19DAF50  exe  # v76: int: sim time in ms (0 at a mission's start; a saved game's own when loaded)
-RVA_FN_SIMTIME_MSG         0x01AC9C0  exe  # v76: the sim-time loop client's handler (this, msg, data): msg 0x40 = a sim frame (adds the frame to RVA_SIM_TIME_MS), only while a mission runs
-RVA_PLAYER_MODE_PTR        0xF71EB80  exe  # v76: the player mode struct* (+OFF_PMODE_MODE: 7 = dead) - co-op's entry of the same name
-OFF_PMODE_MODE             0x24       exe @0x01A1DEA   # v76: SetPlayerMode 0x1A1DB0: mov [rbx+24h], edi
+RVA_IID_LOOP               0x0C8DAB8  exe  # v77 engine (1.11.0): the loop manager's interface id (EndMission 0x438550 asks for it; vt+0x40 ChangeMode(kind, const mode desc *))
+RVA_LOOP_ENDDESC           0x0F54C20  exe  # v77: the mode description EndMission passes (kind 2): the mission ends
+RVA_END_NEXT               0x19D0A5C  exe  # v77: int: where the mission's end leads, set by EndAction 0x4385B0 (table 0xCB9E68: 0 -> 2 menu, 1 -> 3 new mission, 2 -> 0x12 restart / load, 3 -> 0x13)
+RVA_FN_LOADSAVE            0x043FC00  exe  # v77: HRESULT(path): a saved game loaded (the menus' load, quick load) - co-op's entry of the same name
+RVA_SIM_TIME_MS            0x19DAF50  exe  # v77: int: sim time in ms (0 at a mission's start; a saved game's own when loaded)
+RVA_FN_SIMTIME_MSG         0x01AC9C0  exe  # v77: the sim-time loop client's handler (this, msg, data): msg 0x40 = a sim frame (adds the frame to RVA_SIM_TIME_MS), only while a mission runs
+RVA_PLAYER_MODE_PTR        0xF71EB80  exe  # v77: the player mode struct* (+OFF_PMODE_MODE: 7 = dead) - co-op's entry of the same name
+OFF_PMODE_MODE             0x24       exe @0x01A1DEA   # v77: SetPlayerMode 0x1A1DB0: mov [rbx+24h], edi

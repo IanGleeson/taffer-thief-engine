@@ -14,8 +14,8 @@
 // v46 (16 December 2026): split out of dxgi_proxy.c, the code moved as it was.
 
 // v52: which features went in (the settings page's Engine tab lists them)
-enum { FEAT_PICTURES = 1, FEAT_OVERLAY = 2, FEAT_ICONS = 4, FEAT_LISTS = 8, FEAT_MENU = 16, FEAT_LUA = 32, FEAT_EXT = 64, FEAT_LUA_ADDRS = 128, FEAT_OVL_ITEMS = 256, FEAT_OVL_FRAME = 512, FEAT_OVL_BITMAPS = 1024, FEAT_OVL_KEEP = 2048, FEAT_DDS32 = 4096, FEAT_OVL_MENU = 8192, FEAT_OVL_HANDLERS = 16384, FEAT_OVL_ALPHA = 32768, FEAT_MAP_PAGES = 65536, FEAT_SQUIRREL = 131072, FEAT_KEYS = 262144, FEAT_KEYS_ADDRS = 524288, FEAT_TABS = 1048576, FEAT_LANG = 2097152, FEAT_READY = 4194304, FEAT_MISSION = 8388608, FEAT_OBJECTIVES = 16777216 };   // v76: FEAT_MISSION, FEAT_OBJECTIVES   // v75: FEAT_READY   // v74: FEAT_TABS, FEAT_LANG   // v73: FEAT_KEYS   // v72: FEAT_SQUIRREL   // v70: FEAT_MAP_PAGES   // v69: FEAT_OVL_ALPHA   // v68: FEAT_OVL_HANDLERS   // v66: FEAT_OVL_MENU   // v65: FEAT_DDS32   // v64: FEAT_OVL_KEEP   // v62: FEAT_OVL_BITMAPS   // v61: FEAT_OVL_FRAME   // v60: FEAT_OVL_ITEMS   // v56: FEAT_LUA (was the Kex command)
-static volatile LONG g_setSeq, g_langSeq;   // v76: settings changed, languages read again (page events; "more events" below)
+enum { FEAT_PICTURES = 1, FEAT_OVERLAY = 2, FEAT_ICONS = 4, FEAT_LISTS = 8, FEAT_MENU = 16, FEAT_LUA = 32, FEAT_EXT = 64, FEAT_LUA_ADDRS = 128, FEAT_OVL_ITEMS = 256, FEAT_OVL_FRAME = 512, FEAT_OVL_BITMAPS = 1024, FEAT_OVL_KEEP = 2048, FEAT_DDS32 = 4096, FEAT_OVL_MENU = 8192, FEAT_OVL_HANDLERS = 16384, FEAT_OVL_ALPHA = 32768, FEAT_MAP_PAGES = 65536, FEAT_SQUIRREL = 131072, FEAT_KEYS = 262144, FEAT_KEYS_ADDRS = 524288, FEAT_TABS = 1048576, FEAT_LANG = 2097152, FEAT_READY = 4194304, FEAT_MISSION = 8388608, FEAT_OBJECTIVES = 16777216 };   // v77: FEAT_MISSION, FEAT_OBJECTIVES   // v75: FEAT_READY   // v74: FEAT_TABS, FEAT_LANG   // v73: FEAT_KEYS   // v72: FEAT_SQUIRREL   // v70: FEAT_MAP_PAGES   // v69: FEAT_OVL_ALPHA   // v68: FEAT_OVL_HANDLERS   // v66: FEAT_OVL_MENU   // v65: FEAT_DDS32   // v64: FEAT_OVL_KEEP   // v62: FEAT_OVL_BITMAPS   // v61: FEAT_OVL_FRAME   // v60: FEAT_OVL_ITEMS   // v56: FEAT_LUA (was the Kex command)
+static volatile LONG g_setSeq, g_langSeq;   // v77: settings changed, languages read again (page events; "more events" below)
 static void EvSettingChanged(const char *canon);
 static void ShopMove(int obj, int dir);
 static volatile long g_tfeFeat;
@@ -1845,7 +1845,7 @@ static const char EM_HELPER[] =
     "-- The mods run from the bottom of the mod list up: the one listed first runs last, so its changes win, as its files do.\n"
     "tfe_ext = tfe_ext or { handlers = {} }\n"
     "tfe_ext.tpls = tfe_ext.tpls or {}   -- v74: page -> its templates, outermost first (template extensions)\n"
-    "tfe_ext.docs = tfe_ext.docs or {}   -- v76: page -> its document (the last loaded)\n"
+    "tfe_ext.docs = tfe_ext.docs or {}   -- v77: page -> its document (the last loaded)\n"
     "local TFE_EVENTS = { \"load\", \"show\", \"ready\", \"hide\", \"close\", \"setting\", \"language\", \"input\", \"buy\", \"sell\" }\n"
     "local TFE_EVENT = {}\n"
     "for _, e in ipairs(TFE_EVENTS) do TFE_EVENT[e] = true end\n"
@@ -1921,7 +1921,7 @@ static const char EM_HELPER[] =
     "    end\n"
     "    tfe_call(\"engine.ready\")\n"
     "end\n"
-    "-- v76: the keys and gamepad buttons \"input\" names (Rml's key identifiers; a name this game's Rml lacks is left out)\n"
+    "-- v77: the keys and gamepad buttons \"input\" names (Rml's key identifiers; a name this game's Rml lacks is left out)\n"
     "local TFE_KEYS = { LEFT = \"left\", RIGHT = \"right\", UP = \"up\", DOWN = \"down\", RETURN = \"confirm\", ESCAPE = \"back\",\n"
     "    PRIOR = \"prev\", NEXT = \"next\", DELETE = \"delete\", JOY_DPAD_LEFT = \"left\", JOY_DPAD_RIGHT = \"right\", JOY_DPAD_UP = \"up\",\n"
     "    JOY_DPAD_DOWN = \"down\", JOY_FACE_DOWN = \"confirm\", JOY_FACE_RIGHT = \"back\", JOY_FACE_LEFT = \"x\", JOY_FACE_UP = \"y\",\n"
@@ -1940,7 +1940,7 @@ static const char EM_HELPER[] =
     "    end\n"
     "    return tfe_key_action[id]\n"
     "end\n"
-    "-- v76: the listeners a page's handlers need, once per document (at its load)\n"
+    "-- v77: the listeners a page's handlers need, once per document (at its load)\n"
     "local function tfe_ext_listen(page, document)\n"
     "    if document == nil or document:GetAttribute(\"tfe-events\") ~= nil then return end\n"
     "    document:SetAttribute(\"tfe-events\", page)\n"
@@ -1971,7 +1971,7 @@ static const char EM_HELPER[] =
     "        end, false)\n"
     "    end\n"
     "end\n"
-    "-- v76: the shop's buys and sells (the game's thief.loadout_move_merchandise, wrapped once): told to the engine (scripts get\n"
+    "-- v77: the shop's buys and sells (the game's thief.loadout_move_merchandise, wrapped once): told to the engine (scripts get\n"
     "-- TfShop at the mission's start) and to the shop page's \"buy\" / \"sell\" handlers. The row's object differs between the\n"
     "-- two sides (the shop's ware, the bought item) and selling the last one removes it, so the archetype is asked first.\n"
     "local function tfe_ext_wrap_shop()\n"
@@ -2818,15 +2818,28 @@ static int SettingsStateText(char *body, size_t bn)
     TsLuaStr(fileQ, sizeof fileQ, file);
     TsLuaStr(chainQ, sizeof chainQ, g_fwdChain);   // v63: "" = Windows' own dxgi.dll
     long f = g_tfeFeat;
-    char plug[PLUGIN_MAX * 260]; size_t po = 0;   // v54: { file, title, version, on } per plugin
+    // v54: one entry per plugin; 1.10.0: per copy the engine knows (installed and downloaded, loaded or not): file, title,
+    // version, on (running now), src, setting (on / off / remove: from the next start), from, why (not running), once
+    // (chosen or left out for this start by a co-op game), coop ("local" / "match"), sha (its first 12 hex digits)
+    static char plug[PLUGREC_MAX * 700]; size_t po = 0;
     plug[0] = 0;
-    for (int i = 0; i < g_plugins; i++) {
-        char fq[80], tq[100], vq[48];
-        TsLuaStr(fq, sizeof fq, g_plugin[i].name); TsLuaStr(tq, sizeof tq, g_plugin[i].title); TsLuaStr(vq, sizeof vq, g_plugin[i].version);
-        int k = _snprintf_s(plug + po, sizeof plug - po, _TRUNCATE, "%s{ file = %s, title = %s, version = %s, on = %s }", i ? ", " : "", fq, tq, vq, g_plugin[i].in ? "true" : "false");
+    AcquireSRWLockShared(&g_recLock);
+    for (int i = 0; i < g_recs; i++) {
+        const PlugRec *r = &g_rec[i];
+        char fq[80], tq[100], vq[48], frq[80], wq[120], sq[20], sh[13];
+        TsLuaStr(fq, sizeof fq, r->name);
+        TsLuaStr(tq, sizeof tq, r->p ? r->p->title : ""); TsLuaStr(vq, sizeof vq, r->p ? r->p->version : "");
+        TsLuaStr(frq, sizeof frq, r->from); TsLuaStr(wq, sizeof wq, r->why);
+        strncpy_s(sh, sizeof sh, r->sha, _TRUNCATE); TsLuaStr(sq, sizeof sq, sh);
+        int k = _snprintf_s(plug + po, sizeof plug - po, _TRUNCATE,
+                            "%s{ file = %s, title = %s, version = %s, on = %s, src = \"%s\", setting = \"%s\", from = %s, why = %s, once = %s, coop = \"%s\", sha = %s }",
+                            i ? ", " : "", fq, tq, vq, (r->p && r->p->in) ? "true" : "false", r->src == TFE_PLUG_DOWNLOADED ? "downloaded" : "installed",
+                            r->remove ? "remove" : (r->on ? "on" : "off"), frq, wq, r->once ? "true" : "false",
+                            (r->p && r->p->coop == TFE_COOP_LOCAL) ? "local" : "match", sq);
         if (k < 0) { plug[po] = 0; break; }   // (review) _TRUNCATE leaves a cut entry: drop it
         po += (size_t)k;
     }
+    ReleaseSRWLockShared(&g_recLock);
     int n = _snprintf_s(body, bn, _TRUNCATE,
         "return { version = \"%s\", file = %s, chain = %s,\n"
         "  unsaved = %s, plugins = { %s },\n"
@@ -3232,7 +3245,7 @@ static void MsSet(const char *full, const char *val, char *msg, size_t mn)
     Log("settings: %s=%s%s", canon, norm, ok ? "" : " (ERROR tfengine.txt not written)");
     strcpy_s(msg, mn, "ok");
     PluginFireOwner(owner, TFE_EV_SETTING, key);
-    EvSettingChanged(canon);   // v76: TfSetting, the page event "setting"
+    EvSettingChanged(canon);   // v77: TfSetting, the page event "setting"
 }
 // engine.modsettings: the Lua source of the declared settings, owners in the mod list's order and then the plugins':
 // "return { owners = { { name, title, rows = { { heading } | { key, label, type, value, help, choices | min, max, step } } } },
@@ -4025,7 +4038,7 @@ static void LangReloadWrap(void *tr)   // the game reads its languages again: th
 {
     g_langNext(tr);
     LangAddMods(tr);
-    InterlockedIncrement(&g_langSeq);   // v76: the page event "language"
+    InterlockedIncrement(&g_langSeq);   // v77: the page event "language"
 }
 static void LangStart(void)   // the menus' first file: the mods are mounted, the menu route is up
 {
@@ -4104,7 +4117,7 @@ static void **ReadyDocs(unsigned char *root, ptrdiff_t *n)
     if (*n < 0) *n = 0;
     return b;
 }
-static void ReadySend(void *ctx, const char *name)   // name: tfe_ready, tfe_setting, tfe_language (v76)
+static void ReadySend(void *ctx, const char *name)   // name: tfe_ready, tfe_setting, tfe_language (v77)
 {
     unsigned short id; unsigned long long type[4]; unsigned char intr, bub; int phase;
     if (!ReadySpec(name, &id, type, &intr, &bub, &phase)) return;
@@ -4144,7 +4157,7 @@ static unsigned char RmlUpdateWrap(void *ctx)   // game thread (the menus' frame
     g_updDepth--;
     int changed = g_viewsFlag;
     g_viewsFlag = saved;
-    if (g_updDepth == 0 && g_sendDepth == 0) HooksLate();   // v76: the mission end's and the objectives' slots, once their services answer
+    if (g_updDepth == 0 && g_sendDepth == 0) HooksLate();   // v77: the mission end's and the objectives' slots, once their services answer
     if (!g_readyOn) return r;
     ReadyCtx *c = ReadySlot(ctx);
     if (!c) { if (!g_readyErr++) Log("page extensions: more than 8 menu contexts - \"ready\" left out for the rest"); return r; }
@@ -4153,7 +4166,7 @@ static unsigned char RmlUpdateWrap(void *ctx)   // game thread (the menus' frame
     LONG set = g_setSeq, lang = g_langSeq;
     int sendSet = c->set != set, sendLang = c->lang != lang;
     c->ask = ask; c->load = load; c->pending = 0; c->set = set; c->lang = lang;
-    if (sendSet || sendLang) {   // v76: page events "setting" / "language" (each context once per change)
+    if (sendSet || sendLang) {   // v77: page events "setting" / "language" (each context once per change)
         g_sendDepth++;
         __try { if (sendSet) ReadySend(ctx, "tfe_setting"); if (sendLang) ReadySend(ctx, "tfe_language"); }
         __except (EXCEPTION_EXECUTE_HANDLER) { if (!g_readyErr++) Log("ERROR page extensions: sending an event failed (exception %08lX) - off", GetExceptionCode()); g_readyOn = 0; }
@@ -4171,7 +4184,7 @@ static unsigned char RmlUpdateWrap(void *ctx)   // game thread (the menus' frame
     g_sendDepth--;
     return r;
 }
-// --- v76 (1.11.0): more events ------------------------------------------------------------------------------------------
+// --- v77 (1.11.0): more events ------------------------------------------------------------------------------------------
 // Script messages to the player (Garrett), as TfAction: TfMission (start / load / end with a reason), TfObjective (a
 // goal's state or visibility changed), TfSetting (a mod's setting changed), TfShop (at a mission's start, each item
 // bought or sold back in its shop). Page events (the helper's): setting (tfe_setting) and language (tfe_language) are
@@ -4420,7 +4433,7 @@ static int LuaDispatch(int argc, const char *const *argv, char *out, size_t on)
 {
     const char *name = argv[0];
     out[0] = 0;
-    if (!_stricmp(name, "engine.shop_move")) {   // v76: the helper's record of the shop's buys / sells (TfShop at the mission's start)
+    if (!_stricmp(name, "engine.shop_move")) {   // v77: the helper's record of the shop's buys / sells (TfShop at the mission's start)
         if (argc >= 2 && argv[1] && !_stricmp(argv[1], "reset")) { g_shopMoves = 0; strcpy_s(out, on, "ok"); return 1; }
         if (argc < 3 || !argv[1] || !argv[2]) return 0;
         int obj = atoi(argv[1]), dir = atoi(argv[2]);
@@ -4429,7 +4442,7 @@ static int LuaDispatch(int argc, const char *const *argv, char *out, size_t on)
         strcpy_s(out, on, "ok");
         return 1;
     }
-    if (!_stricmp(name, "engine.archetype")) {   // v76: an object's archetype id (negative); an archetype's own id; "" when none
+    if (!_stricmp(name, "engine.archetype")) {   // v77: an object's archetype id (negative); an archetype's own id; nil when none
         if (argc < 2 || !argv[1] || !RVA_OBJSRV_PTR) return 0;
         int obj = atoi(argv[1]), a = obj;
         if (obj > 0) {
@@ -4441,7 +4454,7 @@ static int LuaDispatch(int argc, const char *const *argv, char *out, size_t on)
         _snprintf_s(out, on, _TRUNCATE, "%d", a);
         return 1;
     }
-    if (!_stricmp(name, "engine.changed")) {   // v76: the settings changed after seq: "<newest seq>\n<mod>.<key>\n..." (the page event "setting")
+    if (!_stricmp(name, "engine.changed")) {   // v77: the settings changed after seq: "<newest seq>\n<mod>.<key>\n..." (the page event "setting")
         LONG since = (argc >= 2 && argv[1]) ? atol(argv[1]) : 0, now = g_setSeq;
         size_t o = (size_t)_snprintf_s(out, on, _TRUNCATE, "%ld\n", now);
         if (since < now - SET_RING) since = now - SET_RING;
@@ -4502,6 +4515,11 @@ static int LuaDispatch(int argc, const char *const *argv, char *out, size_t on)
             }
         }
         QuestRelease(q);
+        return 1;
+    }
+    if (!_stricmp(name, "engine.plugin")) {   // 1.10.0: the Plugins tab - "set", <row from 1>, on | off | remove (from the next start)
+        if (argc < 4 || !argv[1] || _stricmp(argv[1], "set")) { strcpy_s(out, on, "engine.plugin needs set, a row and a value"); return 1; }
+        PlugSetting(argv[2], argv[3], out, on);
         return 1;
     }
     if (!_stricmp(name, "engine.set")) {
@@ -4819,5 +4837,5 @@ static void EngineFeatures(void)
     InstallMenuTabs();              // v74 (after v50: needs the menu route)
     InstallLang();                  // v74 (needs the menu route)
     InstallReady();                 // v75 (needs the menu route)
-    InstallMission();               // v76
+    InstallMission();               // v77
 }
