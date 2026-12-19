@@ -798,3 +798,42 @@ button it presses, Back / Continue, is on page 1, hidden): Esc (or the gamepad's
 second Esc works as before; the engine's own Extras link has `"place": "first"` (the test mod, listed first, had
 pushed it to page 2). pg2: all three right; Esc twice on the pause menu's page 2 = page 1, then back in the game. 0
 ERROR. Not tried: the gamepad (bumpers, B), clicking the arrows.
+
+### 1.10.0: "ready" for page extensions (v75; 19 December 2026; branch page-ready)
+
+A page extension couldn't reach a page's data-bound rows: the objectives (Taffer's Tweaks' Difficulty Notes needs them)
+are `data-for` rows made by Rml::Context::Update after the page's onload / onshow, and on the briefing made again once
+the chosen difficulty's objectives are in. A timer from the page side (an RCSS animation's end) was rejected as a hack
+(user: "add a proper 'the page has built its data' event for page extensions").
+- `tfe_ext.on("ready", fn)`: the helper, on a load / show of a page that has "ready" handlers (its own or its
+  templates'), adds one listener for the custom event `tfe_ready` to the document and asks with
+  `tfe_call("engine.ready")`. Each `tfe_ready` runs the page's "ready" handlers (templates first, as for load / show).
+- C: a wrap of Rml::Context::Update (0x828AB0 old / 0x829F20) sends `tfe_ready` to every open document (the context's
+  root element's DOM children) after the first update that began after an ask, and after every update in which a data
+  view changed (a wrap of Rml::DataViews::Update, 0x9025C0, which returns that; its other caller, outside an update,
+  counts at the next one's end). The send is Rml::EventDispatcher::DispatchEvent (0x88D040; found through the
+  kex-joystick event's sender 0x1E2D40) with an empty Dictionary (three null pointers) and the spec the listener made
+  (Rml's event table 0x19D4168: 0x30-byte specs, u16 id, String type +8, interruptible +28h, bubbles +29h, default
+  action +2Ch; custom types are added by name when a listener asks for one). Offsets read from the game's code:
+  Context root +E0h, Element children +18h, non-DOM children +30h. Under __try: an exception turns it off (logged).
+- Sigs 52 -> 59 (RVA_RML_CTX_UPDATE, RVA_RML_VIEWS_UPDATE, RVA_RML_DISPATCH, RVA_RML_EVSPECS, OFF_CTX_ROOT, OFF_ELEM_KIDS,
+  OFF_ELEM_NONDOM). FEAT_READY. The log says "page extensions: "ready" on" and, once, the first send.
+- In the game (19 December 2026, Taffer's Tweaks' Difficulty Notes): New Game at Expert, Bafford's briefing: "ready"
+  came at the load (3 rows: the Normal set-up's) and again when the Expert objectives were in (5 rows + the data-for
+  template element, empty), and the notes landed: "(Expert)" on the loot and no-kill objectives, "(Hard, Expert)" on the
+  way out. File 6 pause menu at Normal: no notes (none gated), Stats tab fine, no Lua errors.
+- Found on the way: a `$token` in text set from a script is translated only when it's a text node of its own
+  (`<span>$expert</span>` works, `($expert)` doesn't); `data-for` leaves its template as a hidden empty element of the
+  row's tag (count rows by their content).
+- Subagent review (read the code, disassembled the game; confirmed the DispatchEvent arguments against the game's own call
+  0x1E369B, the spec layout, the empty Dictionary 0x82A5C5, and that DataViews::Update's other caller is
+  Context::LoadDocument 0x82A500, which updates a new page's views). Fixed: Context::Update has 14 callers and frees
+  unloaded documents at its end, so a handler opening a page could run a nested update mid-send: nested updates (inside
+  another, or inside a send) never send, their changes wait for the context's outer update, and each document is checked
+  still open before its send; several contexts update per frame (0x8EEFD4 updates two): an ask is a count and each
+  context (table of 8) serves each ask and each LoadDocument data pass once, a view change counts for the context whose
+  update it was in; docs said "the page's data" where any data model's change counts (corrected, with "don't add
+  data-bound elements from a ready handler"), and the engine logs once after 300 updates in a row with changes; FEAT_READY
+  on the settings page's Engine tab ("Page extensions: rows ready"); the type copy 8-byte aligned; an emptied handler list
+  doesn't count. Left: a template page's listener keeps the page name from its first show (fire_tpl picks the top page;
+  older code, unchanged).

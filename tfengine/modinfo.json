@@ -1,6 +1,6 @@
 {
 	"title": "Taffer's Engine",
 	"author": "Taffer",
-	"version": "1.9.0",
-	"description": "The menu pages for Taffer's Engine's dxgi.dll: Extras > Taffer's Engine (the settings mods and plugins declare, and what the engine does in this game version), the shop page mods can mark and sort through, a fix to the shop's description box, map pages in any order, mods' tabs on the pause menu and buttons in the menus, and pieces for mods' pages that look like the game's own. Needs the dxgi.dll from Taffer's Engine 1.9.0 in the game folder (Taffer's Co-op's download includes it)."
+	"version": "1.10.0",
+	"description": "The menu pages for Taffer's Engine's dxgi.dll: Extras > Taffer's Engine (the settings mods and plugins declare, and what the engine does in this game version), the shop page mods can mark and sort through, a fix to the shop's description box, map pages in any order, mods' tabs on the pause menu and buttons in the menus, and pieces for mods' pages that look like the game's own. Needs the dxgi.dll from Taffer's Engine 1.10.0 in the game folder (Taffer's Co-op's download includes it)."
 }
