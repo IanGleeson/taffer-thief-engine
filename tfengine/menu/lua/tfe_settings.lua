@@ -20,6 +20,7 @@ local HELP = {
     overlay = "Removing one script overlay item (a mod's HUD icon) no longer blanks or swaps another's picture. Off: this game version moved the code it needs.",
     items = "Mods' scripts can show up to 256 overlay items (HUD icons, menus drawn in the game) at once, instead of the game's 64. Off: this game version reads the item table in a way the engine doesn't know.",
     dds = "Uncompressed 32-bit .dds textures (some texture packs and Thief II material use them) load with their own colours; the game swapped red and blue in them and could crash. Off: this game version moved the code it needs.",
+    keys = "Mods can add their own actions to Options > Controls > Keyboard Bindings, saved like the game's, and a key bound to one reaches the mod's scripts. Mods had to use fixed keys. Off: this game version moved the code it needs.",
     mappages = "Mods can put map pages anywhere among a mission's pages and hide others; the game showed only its first-to-last run, so new pages went at either end. Off: this game version moved the code it needs.",
     scripts = "Mods' scripts can ask the engine through a TfEngine table: its version, settings (read and change them), a line in its log, and what plugins offer the menus. The game's scripts couldn't reach it at all. Off: this game version moved the code it needs.",
     alpha = "Overlay items made from pictures with soft edges, shadows or see-through parts show them as drawn; the game kept little more than the fully opaque pixels. Off: this game version moved the code it needs.",
@@ -243,6 +244,7 @@ function tfe.render()
             .. row("ext", "Page extensions", on(f.ext), false)
             .. row("lua", "Settings page", on(f.lua), false)
             .. row("scripts", "Engine calls from scripts", on(f.scripts), false)
+            .. row("keys", "Keys for mods' actions", on(f.keys), false)
             .. row("chain", "Graphics calls go to", (st.chain and st.chain ~= "") and esc(st.chain) or "Windows", false)
             .. row("file", "Settings file", "tfengine.txt", false)
         if tfe.focus_key == "file" then

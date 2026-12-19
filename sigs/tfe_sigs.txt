@@ -47,3 +47,8 @@ RVA_SQ_API_INIT            0x02DA100  exe  # v72 engine (Squirrel bridge): the s
 RVA_SQ_REGSERVICE          0x0328220  exe  # v72: RegisterService(HSQUIRRELVM, const {name, methods} *): root[name] = a new table of native closures, one per {name, SQFUNCTION}
 RVA_SQ_STRCREATE           0x0A15620  exe  # v72: SQString::Create(SQStringTable *, const char *, int len (-1: strlen)): the string, refcount 0
 RVA_SQ_VM_PTR              0x1578780  exe  # v72: HSQUIRRELVM of mods' scripts (sq_scripts), made anew on every mission load
+RVA_SCRIPTMAN_PTR          0xF722760  exe  # v73 engine (mods' key bindings): the script manager* (vt+0xD8 PostMessage2(from, to, msg, cMultiParm *d1, *d2, *d3, flags), as SqRootScript.PostMessage calls it)
+RVA_PLAYER_OBJ             0xF71EB78  exe  # v73: the player's object id (int; 0 outside a mission) - co-op's own entry of the same name
+RVA_GAME_ALLOC             0x14B4E40  exe  # v73: the game's allocator object (vt+0x18 alloc(this, n), vt+0x28 free(this, p)): a posted message's string data comes from it
+RVA_BINDSVC_PTR            0x1579B58  exe  # v73: the bind service* (vt+0x40 Bind(key, "\"command\"") into the current set, vt+0xD8 SetSet(set, 1), vt+0xE0 GetSet(int *); a Controls row binds in set 1)
+RVA_FN_SAVECONFIG          0x0294F60  exe  # v73: void SaveConfig(void): kexengine.cfg, cam_user.cfg and user.bnd (leaving Options, Extras > Mods' apply)

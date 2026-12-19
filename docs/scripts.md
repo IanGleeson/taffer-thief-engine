@@ -31,6 +31,9 @@ function MySpeed()
 ```
 
 The functions answer at once. After `Set`, the settings page and the mod's menu pages read the new value, and a plugin that owns the setting is told (`TFE_EV_SETTING`). Each `Set` writes `tfengine.txt` and a line in the engine's log, so call it when a value changes, not every frame. Setting an undeclared key to `""` takes it out of the file.
+## Keys for your mod's actions
+
+Without the engine, a mod can't add actions to Options > Controls: it uses fixed keys, catches them in `DarkOverlay`'s `HandleKey` (letters and digits only), or asks players to edit `user.bnd`. With Taffer's Engine 1.8.0, a mod lists actions in `tfengine/actions.json`; they appear in Controls, are saved like the game's own, and a key press sends `TfAction` to the player with the action's name: see [keys.md](keys.md). A mod that also wants to work without the engine can keep its old way as a fallback, for example when no `TfAction` has come.
 
 ## Changing scripts from OnBeginScript
 

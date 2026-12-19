@@ -9,11 +9,12 @@
 //    enabled mods first, every mod's modscript.lua is run, and mods add to game pages with menu/ext/<page>.lua;
 //  - the shop page's row tags (v51; v67 the mods' rules): each row's tags become its classes on tfengine.kpf's shop page;
 //  - the Squirrel bridge (v72, EngineFeatures): mods' scripts get a TfEngine table (version, settings, log, tfe_call's names);
+//  - keys for mods' actions (v73, EngineFeatures): a mod's tfengine/actions.json rows in Controls, TfAction to the player;
 //  - LogSplit (test runs): each copy's own engine log.
 // v46 (16 December 2026): split out of dxgi_proxy.c, the code moved as it was.
 
 // v52: which features went in (the settings page's Engine tab lists them)
-enum { FEAT_PICTURES = 1, FEAT_OVERLAY = 2, FEAT_ICONS = 4, FEAT_LISTS = 8, FEAT_MENU = 16, FEAT_LUA = 32, FEAT_EXT = 64, FEAT_LUA_ADDRS = 128, FEAT_OVL_ITEMS = 256, FEAT_OVL_FRAME = 512, FEAT_OVL_BITMAPS = 1024, FEAT_OVL_KEEP = 2048, FEAT_DDS32 = 4096, FEAT_OVL_MENU = 8192, FEAT_OVL_HANDLERS = 16384, FEAT_OVL_ALPHA = 32768, FEAT_MAP_PAGES = 65536, FEAT_SQUIRREL = 131072 };   // v72: FEAT_SQUIRREL   // v70: FEAT_MAP_PAGES   // v69: FEAT_OVL_ALPHA   // v68: FEAT_OVL_HANDLERS   // v66: FEAT_OVL_MENU   // v65: FEAT_DDS32   // v64: FEAT_OVL_KEEP   // v62: FEAT_OVL_BITMAPS   // v61: FEAT_OVL_FRAME   // v60: FEAT_OVL_ITEMS   // v56: FEAT_LUA (was the Kex command)
+enum { FEAT_PICTURES = 1, FEAT_OVERLAY = 2, FEAT_ICONS = 4, FEAT_LISTS = 8, FEAT_MENU = 16, FEAT_LUA = 32, FEAT_EXT = 64, FEAT_LUA_ADDRS = 128, FEAT_OVL_ITEMS = 256, FEAT_OVL_FRAME = 512, FEAT_OVL_BITMAPS = 1024, FEAT_OVL_KEEP = 2048, FEAT_DDS32 = 4096, FEAT_OVL_MENU = 8192, FEAT_OVL_HANDLERS = 16384, FEAT_OVL_ALPHA = 32768, FEAT_MAP_PAGES = 65536, FEAT_SQUIRREL = 131072, FEAT_KEYS = 262144, FEAT_KEYS_ADDRS = 524288 };   // v73: FEAT_KEYS   // v72: FEAT_SQUIRREL   // v70: FEAT_MAP_PAGES   // v69: FEAT_OVL_ALPHA   // v68: FEAT_OVL_HANDLERS   // v66: FEAT_OVL_MENU   // v65: FEAT_DDS32   // v64: FEAT_OVL_KEEP   // v62: FEAT_OVL_BITMAPS   // v61: FEAT_OVL_FRAME   // v60: FEAT_OVL_ITEMS   // v56: FEAT_LUA (was the Kex command)
 static volatile long g_tfeFeat;
 static volatile DWORD g_menuTid;   // v72 (review): the menus' thread (EmOpenWrap's first file), compared with the scripts' (Squirrel bridge)
 
@@ -2380,10 +2381,12 @@ static int EmExtSeen(const char *key, int add)
     if (add && n < 64) { strcpy_s(seen[n], sizeof seen[n], key); n++; return 1; }
     return 0;
 }
+static void ActStart(void);                         // v73: keys for mods' actions (below)
+static uintptr_t ActRows(void *self, uintptr_t h);
 static uintptr_t EmOpenWrap(void *self, const void *str)   // game thread (RmlUi)
 {
     static int started;
-    if (!started) { started = 1; g_menuTid = GetCurrentThreadId(); SettingsPageStart(); PluginsMenus(); }   // v52/v56: the Lua bridge; v54: the plugins' commands, TFE_EV_MENUS; v72: the menus' thread
+    if (!started) { started = 1; g_menuTid = GetCurrentThreadId(); SettingsPageStart(); PluginsMenus(); ActStart(); }   // v52/v56: the Lua bridge; v54: the plugins' commands, TFE_EV_MENUS; v72: the menus' thread; v73: +tfa / -tfa
     else if ((g_tfeFeat & FEAT_LUA_ADDRS) && g_luaL != *(void *volatile *)(g_exe + RVA_LUA_STATE_PTR)) LuaRegister();   // v56: a new Lua state (cheap test)
     const char *p = NULL; size_t n = 0;
     __try {
@@ -2430,6 +2433,10 @@ static uintptr_t EmOpenWrap(void *self, const void *str)   // game thread (RmlUi
     }
     if (h && g_emLogged < 60) { g_emLogged++; Log("menu files: %s served from %s", rel, g_emMod[from]); }
     if (!h) h = g_emNext(self, str);
+    if (h && (g_tfeFeat & FEAT_KEYS) && _stricmp(rel, "menu/options_kbmbinds.rml") == 0) {   // v73: the mods' actions as rows
+        uintptr_t kh = ActRows(self, h);   // h itself when there are none; 0 when it couldn't be read (h is closed then)
+        h = kh ? kh : (from >= 0 ? EmModOpen(self, from, rel) : g_emNext(self, str));
+    }
     if (h && g_emCloseNext && _strnicmp(rel, "menu/tpl_", 9) == 0 && !strchr(rel + 5, '/') && _stricmp(rel + strlen(rel) - 4, ".rml") == 0) {   // v71
         uintptr_t th = EmTemplate(self, h, rel);
         h = th ? th : (from >= 0 ? EmModOpen(self, from, rel) : g_emNext(self, str));
@@ -2504,12 +2511,12 @@ static int SettingsStateText(char *body, size_t bn)
     int n = _snprintf_s(body, bn, _TRUNCATE,
         "return { version = \"%s\", file = %s, chain = %s,\n"
         "  unsaved = %s, plugins = { %s },\n"
-        "  feat = { pictures = %s, overlay = %s, icons = %s, lists = %s, menu = %s, lua = %s, ext = %s, items = %s, frame = %s, bitmaps = %s, keep = %s, dds = %s, menukeep = %s, handlers = %s, alpha = %s, mappages = %s, scripts = %s } }\n",
+        "  feat = { pictures = %s, overlay = %s, icons = %s, lists = %s, menu = %s, lua = %s, ext = %s, items = %s, frame = %s, bitmaps = %s, keep = %s, dds = %s, menukeep = %s, handlers = %s, alpha = %s, mappages = %s, scripts = %s, keys = %s } }\n",
         TFE_VERSION, fileQ, chainQ,
         g_tsUnsaved ? "true" : "false", plug,
         (f & FEAT_PICTURES) ? "true" : "false", (f & FEAT_OVERLAY) ? "true" : "false", (f & FEAT_ICONS) ? "true" : "false",
         (f & FEAT_LISTS) ? "true" : "false", (f & FEAT_MENU) ? "true" : "false", (f & FEAT_LUA) ? "true" : "false",
-        (f & FEAT_EXT) ? "true" : "false", (f & FEAT_OVL_ITEMS) ? "true" : "false", (f & FEAT_OVL_FRAME) ? "true" : "false", (f & FEAT_OVL_BITMAPS) ? "true" : "false", (f & FEAT_OVL_KEEP) ? "true" : "false", (f & FEAT_DDS32) ? "true" : "false", (f & FEAT_OVL_MENU) ? "true" : "false", (f & FEAT_OVL_HANDLERS) ? "true" : "false", (f & FEAT_OVL_ALPHA) ? "true" : "false", (f & FEAT_MAP_PAGES) ? "true" : "false", (f & FEAT_SQUIRREL) ? "true" : "false");
+        (f & FEAT_EXT) ? "true" : "false", (f & FEAT_OVL_ITEMS) ? "true" : "false", (f & FEAT_OVL_FRAME) ? "true" : "false", (f & FEAT_OVL_BITMAPS) ? "true" : "false", (f & FEAT_OVL_KEEP) ? "true" : "false", (f & FEAT_DDS32) ? "true" : "false", (f & FEAT_OVL_MENU) ? "true" : "false", (f & FEAT_OVL_HANDLERS) ? "true" : "false", (f & FEAT_OVL_ALPHA) ? "true" : "false", (f & FEAT_MAP_PAGES) ? "true" : "false", (f & FEAT_SQUIRREL) ? "true" : "false", (f & FEAT_KEYS) ? "true" : "false");
     return n > 0;
 }
 // --- Settings the mods and plugins declare (v59): the settings page's Mods tab ---------------------------------------------
@@ -3017,6 +3024,290 @@ static void TsSet(const char *key, const char *v0, char *msg, size_t mn)
     _snprintf_s(msg, mn, _TRUNCATE, "\"%s\" is not a setting (since 1.7.0 the engine has none of its own: a mod's are <mod>.<key>)", key);
 }
 
+// --- Keys for mods' actions (v73) ------------------------------------------------------------------------------------------
+// A mod lists actions in tfengine/actions.json (docs/keys.md); each becomes a row of Options > Controls > Keyboard Bindings,
+// saved in user.bnd like the game's own, and a key press reaches the mod's scripts as a message to the player.
+// - The rows: menu/options_kbmbinds.rml is one <shock2_bind filter="kbm" label=".." command=".." /> per row (the game's
+//   custom element: it shows the keys bound to its command and binds the next key pressed). The page served through the
+//   menu route gets, before </body>, a heading per mod with actions and one row per action, command "+tfa <mod>.<key>".
+// - The keys: a "+name args" bind runs "+name args" on press and "-name args" on release (the game's own alias table pairs
+//   "+walkfast" with "+forward 4" and "-walkfast" with "-forward 4"), so two Dark commands serve every action: +tfa and -tfa,
+//   each taking the action's name. Probed 18 December 2026: extra rows bind and save like the game's, binds in user.bnd
+//   work after a restart (they're read before the engine adds its commands and looked up when pressed), a "+x" bind runs
+//   "+x" / "-x".
+// - The message: the script manager's PostMessage2 (RVA_SCRIPTMAN_PTR, vt+0xD8: from, to, name, three cMultiParm*, flags 8,
+//   as SqRootScript.PostMessage calls it) posts "TfAction" to the player (RVA_PLAYER_OBJ): data = "<mod>.<key>" (a string,
+//   cMultiParm type 3, from the game's allocator RVA_GAME_ALLOC; the post copies it and the caller frees its own, as the
+//   game's wrapper does), data2 = 1 pressed / 0 released (type 1, an int). Nothing is posted outside a mission.
+// - Default keys: an action's "default" key is bound once (tfengine.txt tfengine.keyOffered.<mod>.<key>=1), only when the
+//   action has no key and nothing else uses that key in user.bnd (the game's defaults/dark.bnd before there is one). They're bound as a Controls row
+//   binds: the bind service (RVA_BINDSVC_PTR) switched to the rows' bind set (1: kexShock2RmlElementBind's constructor;
+//   only a "context" attribute changes it), Bind(key, "\"command\""), the set put back, then the game's SaveConfig
+//   (RVA_FN_SAVECONFIG, as leaving Options does) writes user.bnd. The Kex console's "bind" (kex.execute) was tried first and
+//   bound nothing the page showed (the menus' own set is current there). tfengine.kpf's modscript.lua calls
+//   tfe_call("keys.defaults") on the menus' pages: work only when the mod list has changed.
+#define ACT_MAX 160
+typedef struct { char name[112], label[100], def[32]; int mod; } ActRow;   // name: <mod>.<key>
+static ActRow g_act[ACT_MAX];
+static int g_acts, g_actGen = -3;
+static char g_actTitle[EM_MODS][100];
+static volatile long g_actPosted;
+static int ActKeyNameOk(const char *k)   // a key name as user.bnd writes it: f, f5, keypad_plus, alt+f ...
+{
+    size_t n = strlen(k);
+    if (!n || n >= sizeof g_act[0].def) return 0;
+    for (; *k; k++) if (!isalnum((unsigned char)*k) && *k != '_' && *k != '+') return 0;
+    return 1;
+}
+static void ActLoad(void)   // game thread, the menus (reads the mods' files through the menu route)
+{
+    void *self = g_emSelf;
+    if (!self || !g_emCloseNext) return;
+    EmModsRefresh();
+    if ((int)g_emGen == g_actGen) return;
+    g_actGen = (int)g_emGen;
+    g_acts = 0;
+    int files = 0, dropped = 0;
+    for (int m = 0; m < g_emMods; m++) {
+        g_actTitle[m][0] = 0;
+        uintptr_t h = EmModOpen(self, m, "tfengine/actions.json");
+        size_t n = 0; char *t = h ? EmSlurp(self, h, &n) : NULL;
+        if (!t) continue;
+        JP j; memset(&j, 0, sizeof j);
+        j.p = t; j.end = t + n; j.line = 1; j.cap = JP_ARENA(n); j.arena = (char *)malloc(j.cap);
+        if (j.arena) {
+            JVal *root = JParse(&j, 0);
+            if (root && !j.err) { JWs(&j); if (j.p < j.end) j.err = "text after the end"; }
+            JVal *list = root && !j.err && root->type == 'o' ? JGet(root, "actions") : NULL;
+            if (j.err || !list || list->type != 'a')
+                Log("ERROR keys: %s's tfengine/actions.json: %s (line %d) - left out", g_emMod[m], j.err ? j.err : "no \"actions\" list", j.line);
+            else {
+                files++;
+                const char *title = JStrOf(root, "title");
+                strncpy_s(g_actTitle[m], sizeof g_actTitle[m], title && MsTextOk(title, 96) ? title : g_emMod[m], _TRUNCATE);
+                int row = 0;
+                for (JVal *a = list->kid; a; a = a->next, row++) {
+                    const char *key = a->type == 'o' ? JStrOf(a, "key") : NULL, *label = a->type == 'o' ? JStrOf(a, "label") : NULL;
+                    const char *def = a->type == 'o' ? JStrOf(a, "default") : NULL;
+                    char nm[112];
+                    if (!key || !MsKeyOk(key) || strlen(g_emMod[m]) + 1 + strlen(key) >= sizeof nm) { Log("ERROR keys: %s's actions.json: action %d needs a \"key\" (letters, digits, _ - ., at most 48) - left out", g_emMod[m], row + 1); continue; }
+                    _snprintf_s(nm, sizeof nm, _TRUNCATE, "%s.%s", g_emMod[m], key);
+                    int dup = 0;
+                    for (int i = 0; i < g_acts && !dup; i++) dup = !_stricmp(g_act[i].name, nm);
+                    if (dup) { Log("ERROR keys: %s is listed twice - the second left out", nm); continue; }
+                    if (def && !ActKeyNameOk(def)) { Log("ERROR keys: %s: \"default\" \"%s\" isn't a key name (f, f5, keypad_plus, alt+f) - no default", nm, def); def = NULL; }
+                    if (g_acts >= ACT_MAX) { dropped++; continue; }
+                    ActRow *r = &g_act[g_acts++];
+                    strcpy_s(r->name, sizeof r->name, nm);
+                    strncpy_s(r->label, sizeof r->label, label && MsTextOk(label, 96) ? label : key, _TRUNCATE);
+                    strcpy_s(r->def, sizeof r->def, def ? def : "");
+                    for (char *c = r->def; *c; c++) *c = (char)tolower((unsigned char)*c);
+                    r->mod = m;
+                }
+            }
+            free(j.arena);
+        }
+        free(t);
+    }
+    if (dropped) Log("ERROR keys: more than %d actions - %d left out", ACT_MAX, dropped);
+    if (files || g_acts) Log("keys: %d actions from %d mods' tfengine/actions.json", g_acts, files);
+}
+static void ActXml(EmBuf *b, const char *s)   // s as RML text / attribute value
+{
+    for (; *s; s++) {
+        if (*s == '&') EmPuts(b, "&amp;");
+        else if (*s == '<') EmPuts(b, "&lt;");
+        else if (*s == '>') EmPuts(b, "&gt;");
+        else if (*s == '"') EmPuts(b, "&quot;");
+        else EmPut(b, s, 1);
+    }
+}
+// the keyboard page (h) with the mods' rows before </body>; h itself when there are none or the page isn't as expected
+static uintptr_t ActRows(void *self, uintptr_t h)
+{
+    ActLoad();
+    if (!g_acts) return h;
+    size_t n = 0;
+    char *t = EmSlurp(self, h, &n);
+    if (!t) { Log("ERROR keys: options_kbmbinds.rml couldn't be read - no rows for the mods' actions"); return 0; }
+    const char *end = t + n, *body = NULL;
+    for (const char *s = t; (s = EmFindCi(s, end, "</body>")) != NULL; s++) body = s;   // the last one
+    if (!body) { Log("ERROR keys: options_kbmbinds.rml has no </body> - no rows for the mods' actions"); return EmServe(t, n); }
+    EmBuf b = { 0 };
+    EmPut(&b, t, (size_t)(body - t));
+    for (int m = 0; m < g_emMods; m++) {
+        int any = 0;
+        for (int i = 0; i < g_acts; i++) {
+            if (g_act[i].mod != m) continue;
+            if (!any++) { EmPuts(&b, "    <options_header>"); ActXml(&b, g_actTitle[m]); EmPuts(&b, "</options_header>\n"); }
+            EmPuts(&b, "        <shock2_bind filter=\"kbm\" label=\""); ActXml(&b, g_act[i].label);
+            EmPuts(&b, "\" command=\"+tfa "); ActXml(&b, g_act[i].name); EmPuts(&b, "\" />\n");
+        }
+    }
+    EmPut(&b, body, (size_t)(end - body));
+    free(t);
+    uintptr_t r = EmServeBuf(&b);
+    if (r) Log("keys: Keyboard Bindings with %d rows for the mods' actions", g_acts);
+    return r;
+}
+// tfe_call("keys.defaults") (tfengine.kpf's modscript.lua, the menus): the mods' default keys bound and saved. Each action is
+// offered once: tfengine.txt keeps tfengine.keyOffered.<mod>.<key>=1 once its default is bound, or found bound by the player,
+// or its key found in use (review: one line per action - a list in one value got cut short - and written only after the
+// bind worked, so a refused or failed bind is tried again later). The keys in use are user.bnd's; with no user.bnd yet (a
+// new install, Controls never saved) the game's own defaults, defaults/dark.bnd (review: else every key looked free and a
+// default could take a key from one of the game's actions); with neither readable nothing is bound. What isn't done (a
+// refused bind, no file) is tried again at the next start or mod list change.
+// The answer: how many were bound.
+#define ACT_BIND_SET 1   // the Controls rows' bind set (kexShock2RmlElementBind's constructor: +0x1CC = 1)
+static int g_actDefGen = -3;
+static void ActBind(const char (*keys)[32], const char (*cmds)[128], int n, int *ok)   // game thread; ok[i] = bound
+{
+    void **svc = *(void ***)(g_exe + RVA_BINDSVC_PTR);
+    for (int i = 0; i < n; i++) ok[i] = 0;
+    if (!svc) { Log("ERROR keys: the game's bind service isn't there - default keys tried at the next start"); return; }
+    typedef void (*GetSetFn)(void *, int *);
+    typedef void (*SetSetFn)(void *, int, int);
+    typedef int (*BindFn)(void *, const char *, const char *);
+    int any = 0, saved = ACT_BIND_SET;
+    __try {
+        ((GetSetFn)(*(void ***)svc)[0xE0 / 8])(svc, &saved);
+        ((SetSetFn)(*(void ***)svc)[0xD8 / 8])(svc, ACT_BIND_SET, 1);
+        for (int i = 0; i < n; i++) {
+            char q[132];
+            _snprintf_s(q, sizeof q, _TRUNCATE, "\"%s\"", cmds[i]);
+            if (((BindFn)(*(void ***)svc)[0x40 / 8])(svc, keys[i], q)) { ok[i] = 1; any = 1; }
+            else Log("ERROR keys: the game refused to bind %s to %s", keys[i], cmds[i]);
+        }
+        ((SetSetFn)(*(void ***)svc)[0xD8 / 8])(svc, saved, 1);
+        if (any) ((void (*)(void))(g_exe + RVA_FN_SAVECONFIG))();
+    } __except (EXCEPTION_EXECUTE_HANDLER) { Log("ERROR keys: binding the default keys faulted"); for (int i = 0; i < n; i++) ok[i] = 0; }
+}
+static void ActOffered(const ActRow *r)   // tfengine.keyOffered.<mod>.<key>=1
+{
+    char sk[200];
+    _snprintf_s(sk, sizeof sk, _TRUNCATE, "tfengine.keyOffered.%s", r->name);
+    EngineSettingPut(sk, "1");
+}
+static int ActDefaults(char *out, size_t on)
+{
+    out[0] = 0;
+    ActLoad();
+    if (g_actGen == g_actDefGen) return 0;   // done for this mod list
+    if (!g_acts) { g_actDefGen = g_actGen; return 0; }
+    static char bnd[131072];
+    static char keys[ACT_MAX][32], cmds[ACT_MAX][128];
+    static int rowOf[ACT_MAX], ok[ACT_MAX];
+    int nb = 0;
+    char path[MAX_PATH];
+    size_t got = 0;
+    const char *from = "user.bnd";
+    _snprintf_s(path, sizeof path, _TRUNCATE, "%s\\user.bnd", SaveDir());
+    FILE *f = NULL;
+    int have = 0;
+    if (SaveDir()[0] && fopen_s(&f, path, "rb") == 0 && f) { got = fread(bnd, 1, sizeof bnd - 1, f); fclose(f); have = 1; }
+    if (!have && g_emSelf) {   // no user.bnd yet: the game's own defaults
+        uintptr_t h = EmOpenPath(g_emSelf, "defaults/dark.bnd");
+        size_t n = 0; char *t = h ? EmSlurp(g_emSelf, h, &n) : NULL;
+        if (t) { got = n < sizeof bnd - 1 ? n : sizeof bnd - 1; memcpy(bnd, t, got); free(t); have = 1; from = "defaults/dark.bnd"; }
+    }
+    g_actDefGen = g_actGen;   // once per mod list and session: what isn't done is tried at the next start or mod list
+    if (!have) { Log("keys: neither user.bnd nor the game's defaults/dark.bnd could be read - default keys tried at the next start"); return 0; }
+    bnd[got] = 0;
+    for (int i = 0; i < g_acts; i++) {
+        ActRow *r = &g_act[i];
+        if (!r->def[0]) continue;
+        char sk[200], v[8];
+        _snprintf_s(sk, sizeof sk, _TRUNCATE, "tfengine.keyOffered.%s", r->name);
+        if (EngineSetting(sk, v, sizeof v, NULL)) continue;   // offered before: the player's choice stands
+        int cmdBound = 0, keyBound = 0;
+        char cmd[128];
+        _snprintf_s(cmd, sizeof cmd, _TRUNCATE, "+tfa %s", r->name);
+        for (char *l = bnd; *l; ) {   // bind <key> <command> ("command" quoted when it has a space); "oumm bind" lines skipped
+            char *e = l; while (*e && *e != '\n') e++;
+            char line[400]; size_t ll = (size_t)(e - l) < sizeof line - 1 ? (size_t)(e - l) : sizeof line - 1;
+            memcpy(line, l, ll); line[ll] = 0;
+            char *s = line; while (*s == ' ' || *s == '\t') s++;
+            if (_strnicmp(s, "bind", 4) == 0 && (s[4] == ' ' || s[4] == '\t')) {
+                char *k = s + 5; while (*k == ' ' || *k == '\t') k++;
+                char *ke = k; while (*ke && *ke != ' ' && *ke != '\t') ke++;
+                char *c = ke; while (*c == ' ' || *c == '\t') c++;
+                if (*c == '"') c++;
+                char *ce = c + strlen(c); while (ce > c && (ce[-1] == '\r' || ce[-1] == ' ' || ce[-1] == '"')) ce--;
+                *ce = 0;
+                if (!_stricmp(c, cmd)) cmdBound = 1;
+                if ((size_t)(ke - k) == strlen(r->def) && !_strnicmp(k, r->def, strlen(r->def))) keyBound = 1;
+            }
+            l = *e ? e + 1 : e;
+        }
+        if (cmdBound) { ActOffered(r); continue; }   // the player has a key for it already
+        if (keyBound) { Log("keys: %s's default key %s is in use (%s) - left for the player to choose", r->name, r->def, from); ActOffered(r); continue; }
+        if (nb < ACT_MAX) {
+            strcpy_s(keys[nb], sizeof keys[nb], r->def); strcpy_s(cmds[nb], sizeof cmds[nb], cmd); rowOf[nb] = i; nb++;
+            size_t bl = strlen(bnd);   // the next action of this pass mustn't take the same key
+            _snprintf_s(bnd + bl, sizeof bnd - bl, _TRUNCATE, "\nbind %s \"%s\"\n", r->def, cmd);
+        }
+    }
+    int bound = 0;
+    if (nb) {
+        ActBind(keys, cmds, nb, ok);
+        for (int i = 0; i < nb; i++) if (ok[i]) { bound++; ActOffered(&g_act[rowOf[i]]); Log("keys: %s gets its default key %s", g_act[rowOf[i]].name, keys[i]); }
+        Log("keys: %d of %d default keys bound%s", bound, nb, bound ? ", user.bnd saved" : "");
+    }
+    _snprintf_s(out, on, _TRUNCATE, "%d", bound);
+    return 1;
+}
+// +tfa / -tfa <mod>.<key> (game thread): TfAction to the player
+static void ActPost(const char *arg, int down)
+{
+    char name[112];
+    const char *s = arg ? arg : "";
+    while (*s == ' ' || *s == '"') s++;
+    size_t n = strlen(s);
+    while (n && (s[n - 1] == ' ' || s[n - 1] == '"' || s[n - 1] == '\r' || s[n - 1] == '\n')) n--;
+    if (!n || n >= sizeof name) return;
+    memcpy(name, s, n); name[n] = 0;
+    if (!strchr(name, '.') || !MsKeyOk(strchr(name, '.') + 1)) return;
+    void **sm = *(void ***)(g_exe + RVA_SCRIPTMAN_PTR);
+    int player = *(int *)(g_exe + RVA_PLAYER_OBJ);
+    if (!sm || player <= 0) return;   // not in a mission
+    typedef struct { void *v; int type, pad; } MultiParm;   // cMultiParm: 1 int, 2 float, 3 string, 4 vector, 5 object
+    typedef long (*PostFn)(void *, int, int, const char *, MultiParm *, MultiParm *, MultiParm *, unsigned);
+    void *alloc = g_exe + RVA_GAME_ALLOC;
+    char *str = NULL;
+    long r = -1;
+    __try {
+        str = (char *)((void *(*)(void *, size_t))(*(void ***)alloc)[0x18 / 8])(alloc, n + 1);
+        if (str) {
+            memcpy(str, name, n + 1);
+            MultiParm d1 = { str, 3, 0 }, d2 = { (void *)(INT_PTR)down, 1, 0 }, d3 = { NULL, 1, 0 };
+            r = ((PostFn)(*(void ***)sm)[0xD8 / 8])(sm, 0, player, "TfAction", &d1, &d2, &d3, 8);
+        }
+    } __except (EXCEPTION_EXECUTE_HANDLER) { r = -2; }
+    if (str) __try { ((void (*)(void *, void *))(*(void ***)alloc)[0x28 / 8])(alloc, str); } __except (EXCEPTION_EXECUTE_HANDLER) { }
+    if (r == -2) Log("ERROR keys: posting TfAction %s faulted", name);
+    else if (!InterlockedExchange(&g_actPosted, 1) || g_verbose) Log("keys: TfAction %s %s to the player (%d)", name, down ? "pressed" : "released", player);
+}
+static void ActDown(const char *arg) { ActPost(arg, 1); }
+static void ActUp(const char *arg) { ActPost(arg, 0); }
+static DarkCmd g_actCmds[2] = {
+    { "+tfa", 5, 0, (void *)ActDown, "Taffer's Engine: a mod's action key pressed (+tfa <mod>.<key>)", 0xFFFFFFFFull },
+    { "-tfa", 5, 0, (void *)ActUp, "Taffer's Engine: a mod's action key released (-tfa <mod>.<key>)", 0xFFFFFFFFull },
+};
+static void ActStart(void)   // game thread: the menus' first file (the Dark console exists)
+{
+    if (!(g_tfeFeat & FEAT_KEYS_ADDRS)) return;
+    int r = CoreAddDarkCmds(g_actCmds, 2);
+    if (r < 0 && r != -2) { Log("ERROR keys: the commands +tfa / -tfa couldn't be added - mods' keys off"); return; }
+    InterlockedOr(&g_tfeFeat, FEAT_KEYS);
+    Log("keys: commands +tfa / -tfa in (set %d)", r);
+}
+static void InstallModKeys(void)   // DllMain: the addresses
+{
+    if (!RVA_SCRIPTMAN_PTR || !RVA_PLAYER_OBJ || !RVA_GAME_ALLOC || !RVA_BINDSVC_PTR || !RVA_FN_SAVECONFIG || !RVA_CMD_SETS || !RVA_CMD_TABLE || !RVA_CMD_COUNTS) { Log("keys: the game's code isn't where expected - mods' keys off"); return; }
+    if (!(g_tfeFeat & FEAT_EXT)) { Log("keys: the menu files' route isn't in - mods' keys off"); return; }
+    InterlockedOr(&g_tfeFeat, FEAT_KEYS_ADDRS);
+}
+
 // --- The Lua bridge (v56) --------------------------------------------------------------------------------------------------
 // The menus' Lua (one lua_State for every page, RVA_LUA_STATE_PTR; Lua 5.4, linked in, its C API inlined into the game)
 // gets one global function from the engine, tfe_call(name, ...): text in, text out (numbers and booleans arrive as text, nil
@@ -3099,6 +3390,7 @@ static int LuaDispatch(int argc, const char *const *argv, char *out, size_t on)
         return EngineSetting(argv[1], out, on, NULL);
     }
     if (!_stricmp(name, "engine.modsettings")) { MsLoad(); return MsStateText(out, on); }   // v59: the Mods tab
+    if (!_stricmp(name, "keys.defaults")) return (g_tfeFeat & FEAT_KEYS) ? ActDefaults(out, on) : 0;   // v73: tfengine.kpf's modscript.lua
     if (!_stricmp(name, "engine.state")) return SettingsStateText(out, on);
     if (!_stricmp(name, "shop.rows")) { if (argc < 2 || !argv[1]) return 0; return ShopRowsText(argv[1], out, on); }   // v67
     if (!_stricmp(name, "quest.get")) {   // v70 (1.8.0): a quest value (the mission's or the campaign's) as text, nil when there is none
@@ -3445,4 +3737,5 @@ static void EngineFeatures(void)
     InstallMenuFiles(img);           // v50
     InstallLuaBridge();              // v56
     InstallSquirrelBridge(img);      // v72
+    InstallModKeys();                // v73 (after v50: needs the menu route)
 }

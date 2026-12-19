@@ -224,6 +224,73 @@ overlay items" (FEAT_OVL_ITEMS).
   names the feature.
 - Final pass (etest -Tag fin, the engine step: the Engine tab's "256 overlay items" row on; ovmany om3: 150 items); 0 ERROR.
 
+### Both merged into main (19 December 2026, 1.8.0)
+
+The branches squirrel-bridge (v72) and mod-keybinds (v73) merged into main as part of 1.8.0 (user). They meet in four
+places: the feature flags (FEAT_SQUIRREL 131072, FEAT_KEYS 262144 / FEAT_KEYS_ADDRS 524288), engine.state's feat (scripts,
+keys), the menus' first file (the menus' thread noted, then +tfa / -tfa added) and EngineFeatures (the bridge, then the keys);
+tfe_sigs.h made again from the merged list (49 entries). Scripts' TfEngine.Call refuses keys.defaults (the menus' work).
+
+### Keys for mods' actions: review fixes (19 December 2026, still 1.8.0; branch mod-keybinds)
+
+Code review of the branch (code-review skill, high). Fixed in ActDefaults / ActBind:
+- With no user.bnd (a new install, Controls never saved) every key looked free, so a mod's default could take a key from
+  one of the game's actions (binding a used key moves it). The keys in use now come from the game's defaults/dark.bnd
+  (through the game's file system) when there is no user.bnd; with neither readable nothing is bound.
+- An action was marked offered before its bind was tried, so a refused or failed bind lost its default for good. Now it is
+  marked only once bound, or found bound by the player, or its key found in use; the rest are tried at the next start or
+  mod list change (not on every page: a key the game keeps refusing would fill the log).
+- The offered actions were one list in a 600-byte value, cut short past about 30 actions, so cleared keys came back. Now one
+  line per action: tfengine.keyOffered.<mod>.<key>=1.
+- /W3 and /W4 clean. In the game (etest kr, kn; user OK'd; user.bnd backed up and put back byte for byte): with user.bnd,
+  h and j bound, w left ("in use (user.bnd)"), tfengine.txt got tfengine.keyOffered.tfkeys.busy / hold / other, user.bnd
+  the old one plus the two binds; File 6: both keys pressed / released in the script; after a restart nothing bound again.
+  Without user.bnd: "w is in use (defaults/dark.bnd)", h and j bound, and the user.bnd the game wrote keeps `bind w
+  +walkfast`. 0 ERROR in the three engine logs.
+
+### Keys for mods' actions (v73; 18 December 2026, still 1.8.0; branch mod-keybinds)
+
+User idea: mods can't add actions to Options > Controls, so our tools use fixed keys (the weapon wheel catches letters in
+HandleKey and reads user.bnd for the game's wheel keys). Now a mod lists actions in tfengine/actions.json (docs/keys.md).
+- RE (current build): Controls > Keyboard Bindings is base.kpf menu/options_kbmbinds.rml, one `<shock2_bind filter="kbm"
+  label=".." command=".." />` per row (kexShock2RmlElementBind); binds are `bind <key> <command>` in user.bnd (defaults
+  base.kpf defaults/dark.bnd). "Bind: `{}` is not a valid bind." is only ResetAllBindsToDefault's warning when the bind
+  service refuses a key. "bind" is a Kex console command (0x61180). SqRootScript.PostMessage (0x2C93B0) calls the script
+  manager's PostMessage2 (vt+0xD8: from, to, name, three cMultiParm*, flags 8); cMultiParm {value, type at +8}: 1 int, 2
+  float, 3 string (from the game's allocator, vt+0x18 / vt+0x28), 4 vector, 5 object.
+- Probe (scratchpad plugin tfkeyprobe.dll and a test mod with three extra rows, user OK'd the run): the rows show with
+  literal labels and bind like the game's; user.bnd got `bind h +tfkp_act`, `bind j tfkp_tap`, `bind k "tfkp_str hello"`;
+  after a restart they still work (user.bnd is read before the engine adds its commands, and commands are looked up when a
+  key is pressed); a "+x" bind runs the command "+x" on press and "-x" on release (the game's alias table pairs
+  "+walkfast" with "+forward 4", "-walkfast" with "-forward 4") - a type-2 "x" isn't called; PostMessage2 to the player
+  reached a script on Garrett with the string and ints. Rebinding a key the game uses moves it off its old action.
+- Built: tfengine/actions.json read per mod list (ActLoad, through the menu route like settings.json: title, actions with
+  key, label, default); the keyboard page served with a heading per mod and one row per action before </body>, command
+  "+tfa <mod>.<key>"; Dark commands +tfa / -tfa (type 5, the action's name) added at the menus' first file, each posting
+  TfAction to the player: data "<mod>.<key>", data2 1 / 0. Default keys: tfe_call("keys.defaults") (tfengine.kpf's
+  modscript.lua, on the menus' pages; work only when the mod list has changed) binds an action's default when the action is
+  unbound in user.bnd, its key is free and it was never offered before (tfengine.txt tfengine.keyOffered.<mod>.<key>), as a
+  Controls row binds: the bind service (RVA_BINDSVC_PTR) switched to the rows' set 1 (vt+0xE0 get, vt+0xD8 set; the row
+  element's constructor sets +0x1CC = 1, only a "context" attribute changes it), Bind(key, "\"+tfa <mod>.<key>\"")
+  (vt+0x40, as ResetAllBindsToDefault calls it), the set put back, then SaveConfig (RVA_FN_SAVECONFIG, void, what leaving
+  Options calls: kexengine.cfg, cam_user.cfg, user.bnd).
+- Sigs RVA_SCRIPTMAN_PTR, RVA_PLAYER_OBJ, RVA_GAME_ALLOC, RVA_BINDSVC_PTR, RVA_FN_SAVECONFIG (old-build addresses by running make_sigs.py from the current build
+  to the old one; RVA_PLAYER_OBJ agrees with co-op's); FEAT_KEYS (262144: 131072 is the Squirrel bridge's on its branch),
+  engine.state feat.keys, the Engine tab's row "Keys for mods' actions". Docs: keys.md (new), scripts.md, README.
+- Checks: /W3 and /W4 clean; test_sigs: the current build all at their hints, the old build 0 wrong.
+- In the game (etest kb, kb2; D:\ThiefTest; user OK'd; user.bnd backed up and put back byte for byte after): run 1 - the
+  rows and the heading at the end of Keyboard Bindings (a label with & < > " shown as written); the defaults were first
+  run through the Kex console's "bind" (kex.execute from modscript.lua): the engine picked h and j and left w (in use), but
+  nothing was bound - the menus' own bind set is current there, so the service calls above replaced it. Keys bound on the
+  page saved as `bind h "+tfa tfkeys.hold"`; holding H in File 6 gave pressed then released, J the same: "+tfa x" releases
+  as "-tfa x", the argument kept, so two commands serve every action. Run 2 (the service calls): "2 of 2 default keys
+  bound, user.bnd saved" at the main menu, user.bnd = the old one plus `bind h "+tfa tfkeys.hold"` and `bind j "+tfa
+  tfkeys.other"` (nothing else changed), the page shows H and J on their rows, busy and the no-default row empty; File 6:
+  H and J pressed / released in the script; after a restart nothing bound again (offered) and the keys still worked.
+  0 ERROR in both engine logs.
+- Not checked: the weapon wheel's HandleKey taking a key bound here first (it catches only its own wheel keys), pad rows
+  (options_padbinds.rml, not added), Workshop mods' names.
+
 ### Squirrel bridge review fixes (19 December 2026, still 1.8.0; branch squirrel-bridge)
 
 Code review of the branch (code-review skill, high). Fixed:
@@ -282,7 +349,6 @@ table, so adding functions looked like a large RE job. It isn't: the templates o
 - Not checked: which thread the scripts run on compared with the menus' Lua (the lock and the separate buffer cover
   either). etest's settings steps still count four tabs (Shop went in 1.7.0), so its "engine" step lands on Plugins; the
   Engine tab was checked by hand (PgDn once from Mods).
-
 ### 1.8.0 review fixes (18 December 2026)
 
 Subagent review of v70 / v71 (the clamp cave, quest.get, EmTemplate and the EmBodyAttrs refactor confirmed). Fixed:
