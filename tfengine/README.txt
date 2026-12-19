@@ -22,6 +22,14 @@ WHAT IT DOES
       others (the game shows only its first-to-last run of pages). Needs
       the dxgi.dll from Taffer's Engine 1.8.0.
 
+  Controls:
+    - Mods can add their own actions to Options > Controls > Keyboard
+      Bindings, at the end of the page under each mod's name. Bind keys to
+      them like the game's own; they are saved with the rest. A key a mod
+      suggests is bound once, the first time, and only if nothing else
+      uses it; this mod does that. Needs the dxgi.dll from Taffer's
+      Engine 1.8.0.
+
   Extras > Taffer's Engine, the settings page:
     Mods    - the settings mods and plugins put here, under each mod's
               name, in the order of Extras > Mods (Taffer's Tweaks' shop
@@ -52,7 +60,9 @@ WHAT IT DOES
   shadows keep them; a mod can take one of its overlay handlers away at any
   time (the game could crash); uncompressed 32-bit .dds textures get their
   own colours (the game swapped red and blue), and shop rows scrolled in
-  with the mouse wheel get their pictures.
+  with the mouse wheel get their pictures. Since 1.8.0, mods' actions
+  appear in Options > Controls (see Controls above) and mods' scripts can
+  ask the engine for its version and settings and change their own.
 
 KNOWN LIMITATIONS
   - Needs the dxgi.dll from Taffer's Engine 1.7.0 or later in the game
