@@ -235,7 +235,11 @@ Code review of the branch (code-review skill, high). Fixed in ActDefaults / ActB
   mod list change (not on every page: a key the game keeps refusing would fill the log).
 - The offered actions were one list in a 600-byte value, cut short past about 30 actions, so cleared keys came back. Now one
   line per action: tfengine.keyOffered.<mod>.<key>=1.
-- Not run in the game yet (the new defaults path); /W3 and /W4 clean.
+- /W3 and /W4 clean. In the game (etest kr, kn; user OK'd; user.bnd backed up and put back byte for byte): with user.bnd,
+  h and j bound, w left ("in use (user.bnd)"), tfengine.txt got tfengine.keyOffered.tfkeys.busy / hold / other, user.bnd
+  the old one plus the two binds; File 6: both keys pressed / released in the script; after a restart nothing bound again.
+  Without user.bnd: "w is in use (defaults/dark.bnd)", h and j bound, and the user.bnd the game wrote keeps `bind w
+  +walkfast`. 0 ERROR in the three engine logs.
 
 ### Keys for mods' actions (v73; 18 December 2026, still 1.8.0; branch mod-keybinds)
 
