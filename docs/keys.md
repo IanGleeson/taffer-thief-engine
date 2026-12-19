@@ -22,7 +22,7 @@ Put it in the mod, at `tfengine/actions.json` (beside `tfengine/settings.json`, 
 - `actions`: the rows, in order.
   - `key`: the action's name, letters, digits, `_`, `-` and `.`, at most 48. Scripts get it as `<mod>.<key>`, where `<mod>` is the kpf's name (`tftools.flare` for `tftools.kpf`). A mod from the Steam Workshop is mounted under its item number, so its actions are `<item number>.<key>`.
   - `label`: the row's text. Without one, the key.
-  - `default`: a key to bind the first time the engine sees the action, written as `user.bnd` writes keys: `f`, `f5`, `keypad_plus`, `alt+f`. It is bound only if the action has no key yet and nothing else uses that key; otherwise the player chooses one. Each action is offered once, so a key the player clears stays cleared. Leave it out to let players choose.
+  - `default`: a key to bind the first time the engine sees the action, written as `user.bnd` writes keys: `f`, `f5`, `keypad_plus`, `alt+f`. It is bound only if the action has no key yet and nothing else uses that key (in `user.bnd`, or the game's own default keys before there is a `user.bnd`); otherwise the player chooses one. Each action is offered once, so a key the player clears stays cleared. Leave it out to let players choose.
 
 The engine reads the file of every mod that is on in Extras > Mods, and again when the mod list changes. Mistakes go to the engine's log (`tfengine_<number>.log` in Saved Games) with the mod's name.
 

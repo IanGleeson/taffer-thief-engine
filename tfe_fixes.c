@@ -3037,8 +3037,8 @@ static void TsSet(const char *key, const char *v0, char *msg, size_t mn)
 //   as SqRootScript.PostMessage calls it) posts "TfAction" to the player (RVA_PLAYER_OBJ): data = "<mod>.<key>" (a string,
 //   cMultiParm type 3, from the game's allocator RVA_GAME_ALLOC; the post copies it and the caller frees its own, as the
 //   game's wrapper does), data2 = 1 pressed / 0 released (type 1, an int). Nothing is posted outside a mission.
-// - Default keys: an action's "default" key is bound once (tfengine.txt <tfengine.keysOffered.<mod>> lists the actions
-//   offered), only when the action has no key and nothing else uses that key in user.bnd. They're bound as a Controls row
+// - Default keys: an action's "default" key is bound once (tfengine.txt tfengine.keyOffered.<mod>.<key>=1), only when the
+//   action has no key and nothing else uses that key in user.bnd (the game's defaults/dark.bnd before there is one). They're bound as a Controls row
 //   binds: the bind service (RVA_BINDSVC_PTR) switched to the rows' bind set (1: kexShock2RmlElementBind's constructor;
 //   only a "context" attribute changes it), Bind(key, "\"command\""), the set put back, then the game's SaveConfig
 //   (RVA_FN_SAVECONFIG, as leaving Options does) writes user.bnd. The Kex console's "bind" (kex.execute) was tried first and
@@ -3149,98 +3149,109 @@ static uintptr_t ActRows(void *self, uintptr_t h)
     return r;
 }
 // tfe_call("keys.defaults") (tfengine.kpf's modscript.lua, the menus): the mods' default keys bound and saved. Each action is
-// offered once (tfengine.txt keeps the offered ones per mod). The answer: how many were bound.
+// offered once: tfengine.txt keeps tfengine.keyOffered.<mod>.<key>=1 once its default is bound, or found bound by the player,
+// or its key found in use (review: one line per action - a list in one value got cut short - and written only after the
+// bind worked, so a refused or failed bind is tried again later). The keys in use are user.bnd's; with no user.bnd yet (a
+// new install, Controls never saved) the game's own defaults, defaults/dark.bnd (review: else every key looked free and a
+// default could take a key from one of the game's actions); with neither readable nothing is bound. What isn't done (a
+// refused bind, no file) is tried again at the next start or mod list change.
+// The answer: how many were bound.
 #define ACT_BIND_SET 1   // the Controls rows' bind set (kexShock2RmlElementBind's constructor: +0x1CC = 1)
 static int g_actDefGen = -3;
-static int ActBind(const char (*keys)[32], const char (*cmds)[128], int n)   // game thread; how many the service took
+static void ActBind(const char (*keys)[32], const char (*cmds)[128], int n, int *ok)   // game thread; ok[i] = bound
 {
     void **svc = *(void ***)(g_exe + RVA_BINDSVC_PTR);
-    if (!svc) return 0;
+    for (int i = 0; i < n; i++) ok[i] = 0;
+    if (!svc) { Log("ERROR keys: the game's bind service isn't there - default keys tried at the next start"); return; }
     typedef void (*GetSetFn)(void *, int *);
     typedef void (*SetSetFn)(void *, int, int);
     typedef int (*BindFn)(void *, const char *, const char *);
-    int ok = 0, saved = ACT_BIND_SET;
+    int any = 0, saved = ACT_BIND_SET;
     __try {
         ((GetSetFn)(*(void ***)svc)[0xE0 / 8])(svc, &saved);
         ((SetSetFn)(*(void ***)svc)[0xD8 / 8])(svc, ACT_BIND_SET, 1);
         for (int i = 0; i < n; i++) {
             char q[132];
             _snprintf_s(q, sizeof q, _TRUNCATE, "\"%s\"", cmds[i]);
-            if (((BindFn)(*(void ***)svc)[0x40 / 8])(svc, keys[i], q)) ok++;
+            if (((BindFn)(*(void ***)svc)[0x40 / 8])(svc, keys[i], q)) { ok[i] = 1; any = 1; }
             else Log("ERROR keys: the game refused to bind %s to %s", keys[i], cmds[i]);
         }
         ((SetSetFn)(*(void ***)svc)[0xD8 / 8])(svc, saved, 1);
-        if (ok) ((void (*)(void))(g_exe + RVA_FN_SAVECONFIG))();
-    } __except (EXCEPTION_EXECUTE_HANDLER) { Log("ERROR keys: binding the default keys faulted"); }
-    return ok;
+        if (any) ((void (*)(void))(g_exe + RVA_FN_SAVECONFIG))();
+    } __except (EXCEPTION_EXECUTE_HANDLER) { Log("ERROR keys: binding the default keys faulted"); for (int i = 0; i < n; i++) ok[i] = 0; }
+}
+static void ActOffered(const ActRow *r)   // tfengine.keyOffered.<mod>.<key>=1
+{
+    char sk[200];
+    _snprintf_s(sk, sizeof sk, _TRUNCATE, "tfengine.keyOffered.%s", r->name);
+    EngineSettingPut(sk, "1");
 }
 static int ActDefaults(char *out, size_t on)
 {
     out[0] = 0;
     ActLoad();
     if (g_actGen == g_actDefGen) return 0;   // done for this mod list
-    g_actDefGen = g_actGen;
-    if (!g_acts) return 0;
+    if (!g_acts) { g_actDefGen = g_actGen; return 0; }
     static char bnd[131072];
     static char keys[ACT_MAX][32], cmds[ACT_MAX][128];
+    static int rowOf[ACT_MAX], ok[ACT_MAX];
     int nb = 0;
     char path[MAX_PATH];
     size_t got = 0;
+    const char *from = "user.bnd";
     _snprintf_s(path, sizeof path, _TRUNCATE, "%s\\user.bnd", SaveDir());
     FILE *f = NULL;
-    if (SaveDir()[0] && fopen_s(&f, path, "rb") == 0 && f) { got = fread(bnd, 1, sizeof bnd - 1, f); fclose(f); }
-    bnd[got] = 0;
-    for (int m = 0; m < g_emMods; m++) {
-        char sk[128], offered[600], was[600];
-        _snprintf_s(sk, sizeof sk, _TRUNCATE, "tfengine.keysOffered.%s", g_emMod[m]);
-        EngineSetting(sk, offered, sizeof offered, "");
-        strcpy_s(was, sizeof was, offered);
-        for (int i = 0; i < g_acts; i++) {
-            ActRow *r = &g_act[i];
-            if (r->mod != m || !r->def[0]) continue;
-            const char *key = strchr(r->name, '.') + 1;
-            char pad[64], list[620];
-            _snprintf_s(pad, sizeof pad, _TRUNCATE, ",%s,", key);
-            _snprintf_s(list, sizeof list, _TRUNCATE, ",%s,", offered);
-            if (strstr(list, pad)) continue;   // offered before: the player's choice stands
-            int cmdBound = 0, keyBound = 0;
-            char cmd[128];
-            _snprintf_s(cmd, sizeof cmd, _TRUNCATE, "+tfa %s", r->name);
-            for (char *l = bnd; *l; ) {   // bind <key> <command> ("command" quoted when it has a space); "oumm bind" lines skipped
-                char *e = l; while (*e && *e != '\n') e++;
-                char line[400]; size_t ll = (size_t)(e - l) < sizeof line - 1 ? (size_t)(e - l) : sizeof line - 1;
-                memcpy(line, l, ll); line[ll] = 0;
-                char *s = line; while (*s == ' ' || *s == '\t') s++;
-                if (_strnicmp(s, "bind", 4) == 0 && (s[4] == ' ' || s[4] == '\t')) {
-                    char *k = s + 5; while (*k == ' ' || *k == '\t') k++;
-                    char *ke = k; while (*ke && *ke != ' ' && *ke != '\t') ke++;
-                    char *c = ke; while (*c == ' ' || *c == '\t') c++;
-                    if (*c == '"') c++;
-                    char *ce = c + strlen(c); while (ce > c && (ce[-1] == '\r' || ce[-1] == ' ' || ce[-1] == '"')) ce--;
-                    *ce = 0;
-                    if (!_stricmp(c, cmd)) cmdBound = 1;
-                    if ((size_t)(ke - k) == strlen(r->def) && !_strnicmp(k, r->def, strlen(r->def))) keyBound = 1;
-                }
-                l = *e ? e + 1 : e;
-            }
-            if (strlen(offered) + strlen(key) + 2 < sizeof offered) {
-                if (offered[0]) strcat_s(offered, sizeof offered, ",");
-                strcat_s(offered, sizeof offered, key);
-            }
-            if (cmdBound) continue;   // the player has a key for it already
-            if (keyBound) { Log("keys: %s's default key %s is in use - left for the player to choose", r->name, r->def); continue; }
-            if (nb < ACT_MAX) {
-                strcpy_s(keys[nb], sizeof keys[nb], r->def); strcpy_s(cmds[nb], sizeof cmds[nb], cmd); nb++;
-                size_t bl = strlen(bnd);   // the next action of this pass mustn't take the same key
-                _snprintf_s(bnd + bl, sizeof bnd - bl, _TRUNCATE, "\nbind %s \"%s\"\n", r->def, cmd);
-            }
-        }
-        if (strcmp(offered, was)) EngineSettingPut(sk, offered);
+    int have = 0;
+    if (SaveDir()[0] && fopen_s(&f, path, "rb") == 0 && f) { got = fread(bnd, 1, sizeof bnd - 1, f); fclose(f); have = 1; }
+    if (!have && g_emSelf) {   // no user.bnd yet: the game's own defaults
+        uintptr_t h = EmOpenPath(g_emSelf, "defaults/dark.bnd");
+        size_t n = 0; char *t = h ? EmSlurp(g_emSelf, h, &n) : NULL;
+        if (t) { got = n < sizeof bnd - 1 ? n : sizeof bnd - 1; memcpy(bnd, t, got); free(t); have = 1; from = "defaults/dark.bnd"; }
     }
-    int ok = nb ? ActBind(keys, cmds, nb) : 0;
-    for (int i = 0; i < nb; i++) Log("keys: %s gets its default key %s", cmds[i] + 5, keys[i]);
-    if (nb) Log("keys: %d of %d default keys bound, user.bnd saved", ok, nb);
-    _snprintf_s(out, on, _TRUNCATE, "%d", ok);
+    g_actDefGen = g_actGen;   // once per mod list and session: what isn't done is tried at the next start or mod list
+    if (!have) { Log("keys: neither user.bnd nor the game's defaults/dark.bnd could be read - default keys tried at the next start"); return 0; }
+    bnd[got] = 0;
+    for (int i = 0; i < g_acts; i++) {
+        ActRow *r = &g_act[i];
+        if (!r->def[0]) continue;
+        char sk[200], v[8];
+        _snprintf_s(sk, sizeof sk, _TRUNCATE, "tfengine.keyOffered.%s", r->name);
+        if (EngineSetting(sk, v, sizeof v, NULL)) continue;   // offered before: the player's choice stands
+        int cmdBound = 0, keyBound = 0;
+        char cmd[128];
+        _snprintf_s(cmd, sizeof cmd, _TRUNCATE, "+tfa %s", r->name);
+        for (char *l = bnd; *l; ) {   // bind <key> <command> ("command" quoted when it has a space); "oumm bind" lines skipped
+            char *e = l; while (*e && *e != '\n') e++;
+            char line[400]; size_t ll = (size_t)(e - l) < sizeof line - 1 ? (size_t)(e - l) : sizeof line - 1;
+            memcpy(line, l, ll); line[ll] = 0;
+            char *s = line; while (*s == ' ' || *s == '\t') s++;
+            if (_strnicmp(s, "bind", 4) == 0 && (s[4] == ' ' || s[4] == '\t')) {
+                char *k = s + 5; while (*k == ' ' || *k == '\t') k++;
+                char *ke = k; while (*ke && *ke != ' ' && *ke != '\t') ke++;
+                char *c = ke; while (*c == ' ' || *c == '\t') c++;
+                if (*c == '"') c++;
+                char *ce = c + strlen(c); while (ce > c && (ce[-1] == '\r' || ce[-1] == ' ' || ce[-1] == '"')) ce--;
+                *ce = 0;
+                if (!_stricmp(c, cmd)) cmdBound = 1;
+                if ((size_t)(ke - k) == strlen(r->def) && !_strnicmp(k, r->def, strlen(r->def))) keyBound = 1;
+            }
+            l = *e ? e + 1 : e;
+        }
+        if (cmdBound) { ActOffered(r); continue; }   // the player has a key for it already
+        if (keyBound) { Log("keys: %s's default key %s is in use (%s) - left for the player to choose", r->name, r->def, from); ActOffered(r); continue; }
+        if (nb < ACT_MAX) {
+            strcpy_s(keys[nb], sizeof keys[nb], r->def); strcpy_s(cmds[nb], sizeof cmds[nb], cmd); rowOf[nb] = i; nb++;
+            size_t bl = strlen(bnd);   // the next action of this pass mustn't take the same key
+            _snprintf_s(bnd + bl, sizeof bnd - bl, _TRUNCATE, "\nbind %s \"%s\"\n", r->def, cmd);
+        }
+    }
+    int bound = 0;
+    if (nb) {
+        ActBind(keys, cmds, nb, ok);
+        for (int i = 0; i < nb; i++) if (ok[i]) { bound++; ActOffered(&g_act[rowOf[i]]); Log("keys: %s gets its default key %s", g_act[rowOf[i]].name, keys[i]); }
+        Log("keys: %d of %d default keys bound%s", bound, nb, bound ? ", user.bnd saved" : "");
+    }
+    _snprintf_s(out, on, _TRUNCATE, "%d", bound);
     return 1;
 }
 // +tfa / -tfa <mod>.<key> (game thread): TfAction to the player

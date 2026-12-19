@@ -224,6 +224,19 @@ overlay items" (FEAT_OVL_ITEMS).
   names the feature.
 - Final pass (etest -Tag fin, the engine step: the Engine tab's "256 overlay items" row on; ovmany om3: 150 items); 0 ERROR.
 
+### Keys for mods' actions: review fixes (19 December 2026, still 1.8.0; branch mod-keybinds)
+
+Code review of the branch (code-review skill, high). Fixed in ActDefaults / ActBind:
+- With no user.bnd (a new install, Controls never saved) every key looked free, so a mod's default could take a key from
+  one of the game's actions (binding a used key moves it). The keys in use now come from the game's defaults/dark.bnd
+  (through the game's file system) when there is no user.bnd; with neither readable nothing is bound.
+- An action was marked offered before its bind was tried, so a refused or failed bind lost its default for good. Now it is
+  marked only once bound, or found bound by the player, or its key found in use; the rest are tried at the next start or
+  mod list change (not on every page: a key the game keeps refusing would fill the log).
+- The offered actions were one list in a 600-byte value, cut short past about 30 actions, so cleared keys came back. Now one
+  line per action: tfengine.keyOffered.<mod>.<key>=1.
+- Not run in the game yet (the new defaults path); /W3 and /W4 clean.
+
 ### Keys for mods' actions (v73; 18 December 2026, still 1.8.0; branch mod-keybinds)
 
 User idea: mods can't add actions to Options > Controls, so our tools use fixed keys (the weapon wheel catches letters in
@@ -245,7 +258,7 @@ HandleKey and reads user.bnd for the game's wheel keys). Now a mod lists actions
   "+tfa <mod>.<key>"; Dark commands +tfa / -tfa (type 5, the action's name) added at the menus' first file, each posting
   TfAction to the player: data "<mod>.<key>", data2 1 / 0. Default keys: tfe_call("keys.defaults") (tfengine.kpf's
   modscript.lua, on the menus' pages; work only when the mod list has changed) binds an action's default when the action is
-  unbound in user.bnd, its key is free and it was never offered before (tfengine.txt tfengine.keysOffered.<mod>), as a
+  unbound in user.bnd, its key is free and it was never offered before (tfengine.txt tfengine.keyOffered.<mod>.<key>), as a
   Controls row binds: the bind service (RVA_BINDSVC_PTR) switched to the rows' set 1 (vt+0xE0 get, vt+0xD8 set; the row
   element's constructor sets +0x1CC = 1, only a "context" attribute changes it), Bind(key, "\"+tfa <mod>.<key>\"")
   (vt+0x40, as ResetAllBindsToDefault calls it), the set put back, then SaveConfig (RVA_FN_SAVECONFIG, void, what leaving
