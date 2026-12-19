@@ -113,6 +113,9 @@ scratchpad (menu/*.c).
   ePlayerMode ...); the function bindings are template-built (no flat name/function table found). Adding Squirrel
   functions from a plugin is a separate, larger RE job, and not needed at first: scripts already reach the DLL through
   Debug.Command -> Dark console commands (CoreAddDarkCmds), and the DLL reaches scripts through quest variables.
+  Corrected (v72, 18 December 2026): there is a flat table. The services are {name, methods} entries in .data, each methods
+  table {name, SQFUNCTION}; only the wrappers are template-made, and one function registers a service. The engine adds
+  TfEngine that way (docs/devlog.md, "The Squirrel bridge").
 
 ## Design sketch (to agree with the user)
 

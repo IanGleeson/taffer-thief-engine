@@ -43,3 +43,7 @@ RVA_2D_QUADS               0x0119890  exe  # v69 engine: the immediate 2D quads'
 RVA_HW2D_ITEM_CALL         0x0346096  exe  # v69: in darkHW2DLocal vt+0x118 (textures' draw), its call of the batch draw (0x3442B0) for each overlay item's texture: call rel32
 RVA_OVL_COMPOSITE          0x03397F0  exe  # v69: the overlay renderer's draw of the items to the screen (rcx = the renderer: entries +10h, count +1Ch; rdx = the render context): mov rax,rsp / push rbx / push r15 / sub rsp,98h
 RVA_MAP_CLAMP              0x02B5820  exe  # v70 engine (1.8.0): the map's redraw (0x2B57B0) clamping the current page into MAP_MIN_PAGE..MAP_MAX_PAGE: mov ecx,[page] / mov eax,[min] / cmp ecx,eax / jl / cmp [max],ecx / cmovl ecx,[max] / mov eax,ecx / mov [page],eax
+RVA_SQ_API_INIT            0x02DA100  exe  # v72 engine (Squirrel bridge): the script API's set-up (registers the classes, then each service of the service table {name, methods}); tail-called by the VM set-up, which keeps the VM in RVA_SQ_VM_PTR: push rbx / push rsi / push rdi / sub rsp,30h / mov rdi,[vm]
+RVA_SQ_REGSERVICE          0x0328220  exe  # v72: RegisterService(HSQUIRRELVM, const {name, methods} *): root[name] = a new table of native closures, one per {name, SQFUNCTION}
+RVA_SQ_STRCREATE           0x0A15620  exe  # v72: SQString::Create(SQStringTable *, const char *, int len (-1: strlen)): the string, refcount 0
+RVA_SQ_VM_PTR              0x1578780  exe  # v72: HSQUIRRELVM of mods' scripts (sq_scripts), made anew on every mission load

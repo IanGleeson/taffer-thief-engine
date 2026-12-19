@@ -8,12 +8,14 @@
 //  - menu files from every mod (v50 tfengine.kpf's, v55 every enabled mod's, EngineFeatures): menu/ files are read from the
 //    enabled mods first, every mod's modscript.lua is run, and mods add to game pages with menu/ext/<page>.lua;
 //  - the shop page's row tags (v51; v67 the mods' rules): each row's tags become its classes on tfengine.kpf's shop page;
+//  - the Squirrel bridge (v72, EngineFeatures): mods' scripts get a TfEngine table (version, settings, log, tfe_call's names);
 //  - LogSplit (test runs): each copy's own engine log.
 // v46 (16 December 2026): split out of dxgi_proxy.c, the code moved as it was.
 
 // v52: which features went in (the settings page's Engine tab lists them)
-enum { FEAT_PICTURES = 1, FEAT_OVERLAY = 2, FEAT_ICONS = 4, FEAT_LISTS = 8, FEAT_MENU = 16, FEAT_LUA = 32, FEAT_EXT = 64, FEAT_LUA_ADDRS = 128, FEAT_OVL_ITEMS = 256, FEAT_OVL_FRAME = 512, FEAT_OVL_BITMAPS = 1024, FEAT_OVL_KEEP = 2048, FEAT_DDS32 = 4096, FEAT_OVL_MENU = 8192, FEAT_OVL_HANDLERS = 16384, FEAT_OVL_ALPHA = 32768, FEAT_MAP_PAGES = 65536 };   // v70: FEAT_MAP_PAGES   // v69: FEAT_OVL_ALPHA   // v68: FEAT_OVL_HANDLERS   // v66: FEAT_OVL_MENU   // v65: FEAT_DDS32   // v64: FEAT_OVL_KEEP   // v62: FEAT_OVL_BITMAPS   // v61: FEAT_OVL_FRAME   // v60: FEAT_OVL_ITEMS   // v56: FEAT_LUA (was the Kex command)
+enum { FEAT_PICTURES = 1, FEAT_OVERLAY = 2, FEAT_ICONS = 4, FEAT_LISTS = 8, FEAT_MENU = 16, FEAT_LUA = 32, FEAT_EXT = 64, FEAT_LUA_ADDRS = 128, FEAT_OVL_ITEMS = 256, FEAT_OVL_FRAME = 512, FEAT_OVL_BITMAPS = 1024, FEAT_OVL_KEEP = 2048, FEAT_DDS32 = 4096, FEAT_OVL_MENU = 8192, FEAT_OVL_HANDLERS = 16384, FEAT_OVL_ALPHA = 32768, FEAT_MAP_PAGES = 65536, FEAT_SQUIRREL = 131072 };   // v72: FEAT_SQUIRREL   // v70: FEAT_MAP_PAGES   // v69: FEAT_OVL_ALPHA   // v68: FEAT_OVL_HANDLERS   // v66: FEAT_OVL_MENU   // v65: FEAT_DDS32   // v64: FEAT_OVL_KEEP   // v62: FEAT_OVL_BITMAPS   // v61: FEAT_OVL_FRAME   // v60: FEAT_OVL_ITEMS   // v56: FEAT_LUA (was the Kex command)
 static volatile long g_tfeFeat;
+static volatile DWORD g_menuTid;   // v72 (review): the menus' thread (EmOpenWrap's first file), compared with the scripts' (Squirrel bridge)
 
 // Test runs only (TFCOOP_LOGSPLIT, set by coop_run.ps1): two copies on one PC share Saved Games\...\kexengine.log, and
 // the second one's start wiped the first one's. The name is a fixed string in the exe's .rdata; each copy gets its own
@@ -2381,7 +2383,7 @@ static int EmExtSeen(const char *key, int add)
 static uintptr_t EmOpenWrap(void *self, const void *str)   // game thread (RmlUi)
 {
     static int started;
-    if (!started) { started = 1; SettingsPageStart(); PluginsMenus(); }   // v52/v56: the Lua bridge; v54: the plugins' commands, TFE_EV_MENUS
+    if (!started) { started = 1; g_menuTid = GetCurrentThreadId(); SettingsPageStart(); PluginsMenus(); }   // v52/v56: the Lua bridge; v54: the plugins' commands, TFE_EV_MENUS; v72: the menus' thread
     else if ((g_tfeFeat & FEAT_LUA_ADDRS) && g_luaL != *(void *volatile *)(g_exe + RVA_LUA_STATE_PTR)) LuaRegister();   // v56: a new Lua state (cheap test)
     const char *p = NULL; size_t n = 0;
     __try {
@@ -2502,12 +2504,12 @@ static int SettingsStateText(char *body, size_t bn)
     int n = _snprintf_s(body, bn, _TRUNCATE,
         "return { version = \"%s\", file = %s, chain = %s,\n"
         "  unsaved = %s, plugins = { %s },\n"
-        "  feat = { pictures = %s, overlay = %s, icons = %s, lists = %s, menu = %s, lua = %s, ext = %s, items = %s, frame = %s, bitmaps = %s, keep = %s, dds = %s, menukeep = %s, handlers = %s, alpha = %s, mappages = %s } }\n",
+        "  feat = { pictures = %s, overlay = %s, icons = %s, lists = %s, menu = %s, lua = %s, ext = %s, items = %s, frame = %s, bitmaps = %s, keep = %s, dds = %s, menukeep = %s, handlers = %s, alpha = %s, mappages = %s, scripts = %s } }\n",
         TFE_VERSION, fileQ, chainQ,
         g_tsUnsaved ? "true" : "false", plug,
         (f & FEAT_PICTURES) ? "true" : "false", (f & FEAT_OVERLAY) ? "true" : "false", (f & FEAT_ICONS) ? "true" : "false",
         (f & FEAT_LISTS) ? "true" : "false", (f & FEAT_MENU) ? "true" : "false", (f & FEAT_LUA) ? "true" : "false",
-        (f & FEAT_EXT) ? "true" : "false", (f & FEAT_OVL_ITEMS) ? "true" : "false", (f & FEAT_OVL_FRAME) ? "true" : "false", (f & FEAT_OVL_BITMAPS) ? "true" : "false", (f & FEAT_OVL_KEEP) ? "true" : "false", (f & FEAT_DDS32) ? "true" : "false", (f & FEAT_OVL_MENU) ? "true" : "false", (f & FEAT_OVL_HANDLERS) ? "true" : "false", (f & FEAT_OVL_ALPHA) ? "true" : "false", (f & FEAT_MAP_PAGES) ? "true" : "false");
+        (f & FEAT_EXT) ? "true" : "false", (f & FEAT_OVL_ITEMS) ? "true" : "false", (f & FEAT_OVL_FRAME) ? "true" : "false", (f & FEAT_OVL_BITMAPS) ? "true" : "false", (f & FEAT_OVL_KEEP) ? "true" : "false", (f & FEAT_DDS32) ? "true" : "false", (f & FEAT_OVL_MENU) ? "true" : "false", (f & FEAT_OVL_HANDLERS) ? "true" : "false", (f & FEAT_OVL_ALPHA) ? "true" : "false", (f & FEAT_MAP_PAGES) ? "true" : "false", (f & FEAT_SQUIRREL) ? "true" : "false");
     return n > 0;
 }
 // --- Settings the mods and plugins declare (v59): the settings page's Mods tab ---------------------------------------------
@@ -3153,11 +3155,16 @@ static int LuaDispatch(int argc, const char *const *argv, char *out, size_t on)
     out[on - 1] = 0;
     return r == 1;
 }
+// v72: the menus' Lua and mods' scripts (the Squirrel bridge) both come here; one caller at a time (reentrant: a plugin's
+// function may run engine code that comes back)
+static CRITICAL_SECTION g_dispCs;
 static int LuaDispatchSafe(int argc, const char *const *argv, char *out, size_t on)
 {
     int r = 0;
+    EnterCriticalSection(&g_dispCs);
     __try { r = LuaDispatch(argc, argv, out, on); }
     __except (EXCEPTION_EXECUTE_HANDLER) { r = 0; Log("ERROR Lua bridge: tfe_call(\"%s\") faulted", argv[0]); }
+    LeaveCriticalSection(&g_dispCs);
     return r;
 }
 // tfe_call(name, ...) - the light C function. No __try here: Lua's own errors (a memory error in luaS_new) must pass through.
@@ -3235,12 +3242,192 @@ static void InstallLuaBridge(void)   // DllMain: the addresses (the state exists
     InterlockedOr(&g_tfeFeat, FEAT_LUA_ADDRS);
 }
 
+// --- The Squirrel bridge (v72) ---------------------------------------------------------------------------------------------
+// Mods' scripts (sq_scripts, Squirrel 3.1 in the exe) get a global table TfEngine, a service like the game's own Quest or
+// Debug. The game registers its script API from a table of services {name, methods} (each methods table {name,
+// SQFUNCTION}, null-terminated) with one function, RegisterService(vm, &entry) (RVA_SQ_REGSERVICE: root[name] = a new
+// table of native closures), called for each service by the API's set-up (RVA_SQ_API_INIT), which the VM's set-up
+// tail-calls once the VM is in RVA_SQ_VM_PTR. The VM is made anew on every mission load (and save load), so the set-up is
+// wrapped: after the game's services, TfEngine is registered the same way. Its functions are SQFUNCTIONs read and answer
+// on the VM's stack as the game's own wrappers do. The game's Squirrel is built without _SQ64: 32-bit SQInteger and
+// reference counts, float SQFloat. Offsets, from the game's own code (sq_setparamscheck, the service wrappers, iolib's
+// file constructor): stack values v+0x30 (16 bytes each: type, value), top v+0x40, stack base v+0x44 (`this` there, the
+// arguments after it), the root table v+0x50, the last error v+0x60, the shared state v+0xF0 (its string table +0x28),
+// a string's characters +0x38 and length +0x28. An object type with bit 27 is reference counted: the count at +8, Release
+// at vtable +8. A function returns 1 with its answer pushed, 0 for null, -1 with the last error set to throw.
+// Tested with the probe plugin (18 December 2026: every type in and out, errors, settings, 2000 calls, two loads).
+#define SQV_STACK(v)  (*(unsigned char **)((unsigned char *)(v) + 0x30))
+#define SQV_TOP(v)    (*(unsigned *)((unsigned char *)(v) + 0x40))
+#define SQV_BASE(v)   (*(unsigned *)((unsigned char *)(v) + 0x44))
+#define SQV_ROOT(v)   ((unsigned char *)(v) + 0x50)
+#define SQV_ERR(v)    ((unsigned char *)(v) + 0x60)
+#define SQV_SS(v)     (*(unsigned char **)((unsigned char *)(v) + 0xF0))
+#define SQS_TEXT(s)   ((const char *)(s) + 0x38)
+enum { SQT_NULL = 0x01000001, SQT_BOOL = 0x01000008, SQT_INT = 0x05000002, SQT_FLOAT = 0x05000004, SQT_STRING = 0x08000010,
+       SQT_TABLE = 0x0A000020, SQT_REFCOUNTED = 0x08000000 };
+typedef void *(*SqStrCreateFn)(void *table, const char *s, int len);
+typedef void (*SqRegServiceFn)(void *vm, const void *entry);
+typedef int (*SqFn)(void *vm);
+typedef struct { const char *name; SqFn fn; } SqMethod;
+typedef struct { const char *name; const SqMethod *methods; } SqService;
+typedef void *(*SqApiInitFn)(void *, void *, void *, void *);
+static SqApiInitFn volatile g_sqInitNext;
+static volatile long g_sqRegs, g_sqWarned;
+
+// a stack slot or the last error = {type, value}: the new value referenced, the old one released (SQObjectPtr's operator=)
+static void SqAssign(unsigned char *slot, unsigned type, void *val)
+{
+    unsigned ot = *(unsigned *)slot; void *ov = *(void **)(slot + 8);
+    *(void **)(slot + 8) = val; *(unsigned *)slot = type;
+    if (type & SQT_REFCOUNTED) ++*(int *)((unsigned char *)val + 8);
+    if ((ot & SQT_REFCOUNTED) && --*(int *)((unsigned char *)ov + 8) == 0) (*(void (***)(void *))ov)[1](ov);
+}
+static void *SqString(void *v, const char *s) { return ((SqStrCreateFn)(g_exe + RVA_SQ_STRCREATE))(*(void **)(SQV_SS(v) + 0x28), s, -1); }
+// a native call has room for a few values above the top (the VM's MIN_STACK_OVERHEAD): each function pushes one at most
+static void SqPush(void *v, unsigned type, void *val) { unsigned t = SQV_TOP(v); SqAssign(SQV_STACK(v) + 16 * (size_t)t, type, val); SQV_TOP(v) = t + 1; }
+static int SqRetStr(void *v, const char *s) { SqPush(v, SQT_STRING, SqString(v, s)); return 1; }
+static int SqRetBool(void *v, int b) { SqPush(v, SQT_BOOL, (void *)(INT_PTR)(b ? 1 : 0)); return 1; }
+static int SqThrow(void *v, const char *msg) { SqAssign(SQV_ERR(v), SQT_STRING, SqString(v, msg)); return -1; }
+static int SqArgc(void *v) { return (int)(SQV_TOP(v) - SQV_BASE(v)) - 1; }   // the arguments after `this`
+static const unsigned char *SqArg(void *v, int k) { return SQV_STACK(v) + 16 * ((size_t)SQV_BASE(v) + 1 + (size_t)k); }
+// argument k as text (*out): a string as it is, a number or true/false written out into buf, NULL for null. 0 = another type.
+static int SqArgText(void *v, int k, char *buf, size_t bn, const char **out)
+{
+    const unsigned char *a = SqArg(v, k);
+    unsigned t = *(const unsigned *)a;
+    *out = NULL;
+    if (t == SQT_STRING) *out = SQS_TEXT(*(const unsigned char *const *)(a + 8));
+    else if (t == SQT_INT) { _snprintf_s(buf, bn, _TRUNCATE, "%d", *(const int *)(a + 8)); *out = buf; }
+    else if (t == SQT_FLOAT) { _snprintf_s(buf, bn, _TRUNCATE, "%.9g", (double)*(const float *)(a + 8)); *out = buf; }
+    else if (t == SQT_BOOL) *out = *(const int *)(a + 8) ? "true" : "false";
+    else if (t != SQT_NULL) return 0;
+    return 1;
+}
+// one dispatch (tfe_call's names) for the functions below: 1 = an answer, 0 = null. The answer goes into a buffer of the
+// call's own (*out, malloc'd: free it; NULL when there was no memory) - (review) not one shared buffer, which a nested call
+// (a plugin's function reached from a script that makes a script ask TfEngine again) would overwrite under the outer one.
+#define SQ_OUT 262144   // tfe_call's size (the Mods tab's settings)
+static volatile long g_sqTidLogged;
+// Checked in the game (19 December 2026): the scripts and the menus run on one thread, so the dispatch's menu-side work (the
+// mod list, the mods' files, the settings tables) is never entered from two threads. Should a game build ever run them apart,
+// the scripts' calls are refused (logged once) rather than racing the menus.
+static int SqDispatch(int argc, const char *const *argv, char **out)
+{
+    DWORD me = GetCurrentThreadId(), menus = g_menuTid;
+    if (!InterlockedExchange(&g_sqTidLogged, 1))
+        Log("%sSquirrel bridge: scripts call on thread %lu, the menus run on %lu%s", menus && menus != me ? "ERROR " : "", me, menus,
+            !menus ? " (not seen yet)" : menus == me ? " - the same thread" : " - not the same thread: TfEngine's calls refused");
+    *out = NULL;
+    if (menus && menus != me) return 0;
+    *out = (char *)malloc(SQ_OUT);
+    if (!*out) return 0;
+    (*out)[0] = 0;
+    return LuaDispatchSafe(argc, argv, *out, SQ_OUT);
+}
+static int SqRetAnswer(void *v, int r, char *out) { int k = r && out ? SqRetStr(v, out) : 0; free(out); return k; }
+
+// TfEngine.Version(): Taffer's Engine's version, "1.8.0"
+static int SqVersion(void *v) { return SqRetStr(v, TFE_VERSION); }
+// TfEngine.SaveDir(): the game's Saved Games folder (where tfengine.txt and the logs are)
+static int SqSaveDir(void *v) { return SqRetStr(v, SaveDir()); }
+// TfEngine.Setting(key): a setting's value as text (a declared one's default when it was never changed), null when unknown
+static int SqSetting(void *v)
+{
+    char nb[40]; const char *k;
+    if (SqArgc(v) != 1 || !SqArgText(v, 0, nb, sizeof nb, &k) || !k || !k[0]) return SqThrow(v, "TfEngine.Setting(key): one key, such as \"mymod.speed\"");
+    const char *argv[2] = { "engine.setting", k };
+    char *out; int r = SqDispatch(2, argv, &out);
+    return SqRetAnswer(v, r, out);
+}
+// TfEngine.Set(key, value): a setting changed and saved, as the settings page does it (a declared one's value checked);
+// true, or an error saying why not
+static int SqSet(void *v)
+{
+    char kb[40], vb[40]; const char *k, *val;
+    if (SqArgc(v) != 2 || !SqArgText(v, 0, kb, sizeof kb, &k) || !k || !k[0] || !SqArgText(v, 1, vb, sizeof vb, &val) || !val)
+        return SqThrow(v, "TfEngine.Set(key, value): a key such as \"mymod.speed\" and a value (text, a number or true/false)");
+    const char *argv[3] = { "engine.set", k, val };
+    char *out;
+    SqDispatch(3, argv, &out);
+    if (out && !strcmp(out, "ok")) { free(out); return SqRetBool(v, 1); }
+    char msg[600];
+    _snprintf_s(msg, sizeof msg, _TRUNCATE, "TfEngine.Set: %s", out && out[0] ? out : "not saved");
+    free(out);
+    return SqThrow(v, msg);
+}
+// TfEngine.Log(text): a line in the engine's log, "script: <text>" (at most 20 lines per 10 seconds, after the first minute)
+static int SqLog(void *v)
+{
+    char nb[40]; const char *s;
+    if (SqArgc(v) != 1 || !SqArgText(v, 0, nb, sizeof nb, &s)) return SqThrow(v, "TfEngine.Log(text)");
+    Log("script: %.2000s", s ? s : "null");
+    return 0;
+}
+// TfEngine.Call(name, ...): what the menus' tfe_call(name, ...) does - "engine.version", "engine.setting", "engine.set",
+// "quest.get", "shop.rows", a plugin's "<plugin>.<name>" ... The arguments go as text (numbers and true/false written
+// out, null as nil); the answer is text, or null when there is none.
+#define SQ_ARGS 16
+static int SqCall(void *v)
+{
+    char num[SQ_ARGS][40]; const char *argv[SQ_ARGS];
+    int argc = SqArgc(v);
+    if (argc < 1 || argc > SQ_ARGS) return SqThrow(v, "TfEngine.Call(name, ...): a name such as \"engine.version\" and up to 15 arguments");
+    for (int k = 0; k < argc; k++) {
+        if (!SqArgText(v, k, num[k], sizeof num[k], &argv[k])) {
+            char msg[160];
+            _snprintf_s(msg, sizeof msg, _TRUNCATE, "TfEngine.Call: argument %d is not text, a number, true/false or null", k + 1);
+            return SqThrow(v, msg);
+        }
+    }
+    if (!argv[0] || !argv[0][0]) return SqThrow(v, "TfEngine.Call: the first argument is the name, such as \"engine.version\"");
+    // (review) the menus' own work, not a mission's: keys.defaults (branch mod-keybinds) binds keys and saves the game's config
+    if (!_stricmp(argv[0], "keys.defaults")) return SqThrow(v, "TfEngine.Call: keys.defaults is for the menus only");
+    char *out; int r = SqDispatch(argc, argv, &out);
+    return SqRetAnswer(v, r, out);
+}
+static const SqMethod g_sqMethods[] = {
+    { "Version", SqVersion }, { "SaveDir", SqSaveDir }, { "Setting", SqSetting }, { "Set", SqSet }, { "Log", SqLog },
+    { "Call", SqCall }, { NULL, NULL }
+};
+static const SqService g_sqService = { "TfEngine", g_sqMethods };
+
+// the script API's set-up (the scripts' thread, each new VM): the game's services, then TfEngine
+static void *SqApiInit(void *a, void *b, void *c, void *d)
+{
+    void *r = g_sqInitNext(a, b, c, d);
+    void *vm = *(void *volatile *)(g_exe + RVA_SQ_VM_PTR);
+    int ok = 0;
+    unsigned top = 0;
+    __try {
+        if (vm && SQV_SS(vm) && *(void **)(SQV_SS(vm) + 0x28) && SQV_STACK(vm) && *(unsigned *)SQV_ROOT(vm) == SQT_TABLE) {
+            top = SQV_TOP(vm);
+            ((SqRegServiceFn)(g_exe + RVA_SQ_REGSERVICE))(vm, &g_sqService);
+            ok = SQV_TOP(vm) == top ? 1 : 2;
+        }
+    } __except (EXCEPTION_EXECUTE_HANDLER) { ok = 3; }
+    if (ok == 1) {
+        long n = InterlockedIncrement(&g_sqRegs);
+        if (n == 1 || g_verbose) Log("Squirrel bridge: TfEngine is in the scripts' VM (%ld so far; thread %lu)", n, GetCurrentThreadId());
+    } else if (!InterlockedExchange(&g_sqWarned, 1))
+        Log("ERROR Squirrel bridge: %s - TfEngine left out", ok == 0 ? "the scripts' VM isn't laid out as expected" : ok == 2 ? "registering it left the VM's stack changed" : "registering it faulted");
+    return r;
+}
+static void InstallSquirrelBridge(unsigned char *img)   // DllMain: before the game's code runs (the first VM is a mission's)
+{
+    static const unsigned char INIT_BYTES[8] = { 0x40, 0x53, 0x56, 0x57, 0x48, 0x83, 0xEC, 0x30 };   // push rbx/rsi/rdi; sub rsp,30h
+    if (!RVA_SQ_API_INIT || !RVA_SQ_REGSERVICE || !RVA_SQ_STRCREATE || !RVA_SQ_VM_PTR) { Log("Squirrel bridge: the script API's code isn't where expected - TfEngine off"); return; }
+    if (!HookWrap(img + RVA_SQ_API_INIT, INIT_BYTES, sizeof INIT_BYTES, (void *)SqApiInit, (void *volatile *)&g_sqInitNext, "Squirrel bridge (the script API's set-up)")) return;
+    InterlockedOr(&g_tfeFeat, FEAT_SQUIRREL);
+    Log("Squirrel bridge: mods' scripts get TfEngine (each mission's VM)");
+}
+
 // DllMain: the engine's features, before any plugin (a plugin hooking the same place goes in after them). No game threads yet.
 static void EngineFeatures(void)
 {
     unsigned char *img = g_exe;
     InitializeCriticalSection(&g_zipCs);
-    LogSplit(img);     // test runs: each copy's own engine log
+    InitializeCriticalSection(&g_dispCs);   // v72
+    LogSplit(img);    // test runs: each copy's own engine log
     EngineSigsExe();   // the engine's addresses (each feature checks its own)
     if (g_gameDir[0]) InstallModPictures(img);
     InstallOverlayDestroyFix(img);   // v47
@@ -3257,4 +3444,5 @@ static void EngineFeatures(void)
     InstallShopSort(img);            // v49
     InstallMenuFiles(img);           // v50
     InstallLuaBridge();              // v56
+    InstallSquirrelBridge(img);      // v72
 }
