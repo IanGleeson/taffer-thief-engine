@@ -56,8 +56,8 @@ WHAT IT DOES
               effect. A tab longer than the page scrolls.
     Engine  - what dxgi.dll does in this game: each of its fixes, on or
               off, and where the settings file is.
-    Plugins - the plugins dxgi.dll loaded (see PLUGINS below), with their
-              versions.
+    Plugins - every plugin (see PLUGINS below), on or off. A change counts
+              from the next start of the game.
 
   dxgi.dll also reads menu pages from every mod that is on in Extras >
   Mods (the game only reads its own), runs every mod's modscript.lua (the
@@ -118,7 +118,12 @@ PLUGINS
   runs, in file name order. A DLL in that folder that isn't a plugin is
   left alone. A plugin is a program with the same rights as the game:
   install only plugins from people you trust. To remove one, delete its
-  DLL. For modders: tfe_api.h and docs/plugins.md in the engine's
+  DLL, or switch it off on the Plugins tab.
+  Taffer's Co-op can download a plugin from a Steam friend's game when
+  you allow it (Accept plugins in its Settings). Those are kept in
+  tfengine\plugins_downloaded, start switched off, and are listed on the
+  Plugins tab with the player they came from; Remove there deletes one at
+  the next start. For modders: tfe_api.h and docs/plugins.md in the engine's
   repository (taffer-thief-engine on GitHub) describe the interface, and
   examples/hello is a small working plugin.
 

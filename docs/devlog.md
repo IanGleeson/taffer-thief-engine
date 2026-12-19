@@ -798,3 +798,44 @@ button it presses, Back / Continue, is on page 1, hidden): Esc (or the gamepad's
 second Esc works as before; the engine's own Extras link has `"place": "first"` (the test mod, listed first, had
 pushed it to page 2). pg2: all three right; Esc twice on the pause menu's page 2 = page 1, then back in the game. 0
 ERROR. Not tried: the gamepad (bumpers, B), clicking the arrows.
+
+### 1.10.0: plugins in co-op, the plugin list (v76; 19 December 2026)
+
+Plan: Taffer's Co-op's analysis/plugin-sharing.md (the user chose it: plugins may come from a host in a game with a Steam
+friend; downloaded copies stay and are switched on and off like mods). The engine's side:
+
+- The plugin list (tfe_plugins.c): every copy of every plugin, installed (`tfengine\plugins`) and downloaded
+  (`tfengine\plugins_downloaded\<first 16 hex digits of the SHA-256>\<name>.dll`, listed in `downloaded.txt` as
+  sha / name / on|off|remove / bytes / from). One copy of a name runs at most: the installed one before a downloaded one
+  when both are on. The player's switches: `pluginsOff=<names>` in tfengine.txt for installed ones, downloaded.txt for
+  the others; "remove" deletes the copy at the next start, before anything could load it.
+- For one start only (`tfengine\plugins_once.txt`, `api->PluginNextStart`): "on <name> installed|<sha256>" or
+  "off <name>"; read and deleted at start-up, ignored when older than 30 minutes. That is how co-op runs a host's set for
+  the restart without touching the player's own settings, so nothing needs putting back after a leave, a quit or a crash.
+- SHA-256 written out in C (FIPS 180-4; no CryptoAPI provider DLL to load at start-up). Every copy is hashed in
+  PluginsLoadAll (no loader lock there); a downloaded copy loads only while its hash is the accepted one.
+- Interface 5: SetCoop (TFE_COOP_MATCH default / TFE_COOP_LOCAL), PluginCount / PluginGet (TfePluginInfo), PluginAdd
+  (checks the SHA-256, moves the file in, switched off), PluginNextStart, Provide / Find (interfaces between plugins).
+- The settings page's Plugins tab: one row per copy, On / Off (and Remove for a downloaded copy), from the next start
+  (`tfe_call("engine.plugin", "set", row, value)`); the help line says whether it runs now and why not, where a
+  downloaded copy came from and its SHA-256's start. engine.state's plugins list has src, setting, from, why, once,
+  coop, sha.
+- Test only: `TFE_TEST_SKIP=<names>` leaves plugins out of a start (two copies of the game share one plugins folder in
+  co-op tests); a next-start choice still counts.
+- Offline test (scratchpad, not in the repository): a host exe importing this dxgi.dll in a fake game folder, a probe
+  plugin under three names, `USERPROFILE` pointed at a fake Saved Games: 18 of 18 checks (pluginsOff, PluginAdd moves
+  the file and refuses a wrong hash, next-start choices load once then expire, a changed downloaded copy is refused,
+  Remove deletes at start, a stale once file is ignored, Provide / Find, TFE_TEST_SKIP). The SHA-256 matched Python's
+  hashlib on 7 files (0, 3, 56, 64 bytes and three DLLs). Not run in the game yet.
+- Review fixes: PluginGet says when a downloaded copy is marked Remove or damaged (`removing`, `damaged`); PluginAdd
+  replaces a damaged copy's file (1) and takes a Remove back (2); an installed DLL whose name isn't a plugin name
+  (letters, digits, _ - .) isn't loaded (co-op compares by name); pluginsOff is read as long as it is written; the
+  Plugins tab's "Not changed" line clears when the focus moves. Offline run now 20 of 20 (the repaired copy loads).
+- In the game (19 December 2026, test copy): co-op's plugin runs passed (co-op devlog 0.23.0): a downloaded copy and an
+  installed one each ran "for this start only". The Plugins tab (etest + keys, a seeded downloaded copy from "Player Two"):
+  first drawn with the "Downloaded" heading above every row after the first downloaded one in name order (Taffer's Co-op
+  landed under it); now the installed ones, then the heading and the downloaded ones. Off -> Remove -> On wrote
+  downloaded.txt; On switched the installed copy of the same name off (pluginsOff=coop_ping); the help line names the
+  player, the SHA-256's start and why it isn't running.
+- tools/etest.ps1: `-Kpf` deleted the test copy's own tfengine.kpf for good (cleanup removed the copy and had no original
+  to put back); it is now kept and restored like a test mod.

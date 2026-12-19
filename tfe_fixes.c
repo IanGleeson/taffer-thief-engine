@@ -2699,15 +2699,28 @@ static int SettingsStateText(char *body, size_t bn)
     TsLuaStr(fileQ, sizeof fileQ, file);
     TsLuaStr(chainQ, sizeof chainQ, g_fwdChain);   // v63: "" = Windows' own dxgi.dll
     long f = g_tfeFeat;
-    char plug[PLUGIN_MAX * 260]; size_t po = 0;   // v54: { file, title, version, on } per plugin
+    // v54: one entry per plugin; v76: per copy the engine knows (installed and downloaded, loaded or not): file, title,
+    // version, on (running now), src, setting (on / off / remove: from the next start), from, why (not running), once
+    // (chosen or left out for this start by a co-op game), coop ("local" / "match"), sha (its first 12 hex digits)
+    static char plug[PLUGREC_MAX * 700]; size_t po = 0;
     plug[0] = 0;
-    for (int i = 0; i < g_plugins; i++) {
-        char fq[80], tq[100], vq[48];
-        TsLuaStr(fq, sizeof fq, g_plugin[i].name); TsLuaStr(tq, sizeof tq, g_plugin[i].title); TsLuaStr(vq, sizeof vq, g_plugin[i].version);
-        int k = _snprintf_s(plug + po, sizeof plug - po, _TRUNCATE, "%s{ file = %s, title = %s, version = %s, on = %s }", i ? ", " : "", fq, tq, vq, g_plugin[i].in ? "true" : "false");
+    AcquireSRWLockShared(&g_recLock);
+    for (int i = 0; i < g_recs; i++) {
+        const PlugRec *r = &g_rec[i];
+        char fq[80], tq[100], vq[48], frq[80], wq[120], sq[20], sh[13];
+        TsLuaStr(fq, sizeof fq, r->name);
+        TsLuaStr(tq, sizeof tq, r->p ? r->p->title : ""); TsLuaStr(vq, sizeof vq, r->p ? r->p->version : "");
+        TsLuaStr(frq, sizeof frq, r->from); TsLuaStr(wq, sizeof wq, r->why);
+        strncpy_s(sh, sizeof sh, r->sha, _TRUNCATE); TsLuaStr(sq, sizeof sq, sh);
+        int k = _snprintf_s(plug + po, sizeof plug - po, _TRUNCATE,
+                            "%s{ file = %s, title = %s, version = %s, on = %s, src = \"%s\", setting = \"%s\", from = %s, why = %s, once = %s, coop = \"%s\", sha = %s }",
+                            i ? ", " : "", fq, tq, vq, (r->p && r->p->in) ? "true" : "false", r->src == TFE_PLUG_DOWNLOADED ? "downloaded" : "installed",
+                            r->remove ? "remove" : (r->on ? "on" : "off"), frq, wq, r->once ? "true" : "false",
+                            (r->p && r->p->coop == TFE_COOP_LOCAL) ? "local" : "match", sq);
         if (k < 0) { plug[po] = 0; break; }   // (review) _TRUNCATE leaves a cut entry: drop it
         po += (size_t)k;
     }
+    ReleaseSRWLockShared(&g_recLock);
     int n = _snprintf_s(body, bn, _TRUNCATE,
         "return { version = \"%s\", file = %s, chain = %s,\n"
         "  unsaved = %s, plugins = { %s },\n"
@@ -3974,6 +3987,11 @@ static int LuaDispatch(int argc, const char *const *argv, char *out, size_t on)
             }
         }
         QuestRelease(q);
+        return 1;
+    }
+    if (!_stricmp(name, "engine.plugin")) {   // v76: the Plugins tab - "set", <row from 1>, on | off | remove (from the next start)
+        if (argc < 4 || !argv[1] || _stricmp(argv[1], "set")) { strcpy_s(out, on, "engine.plugin needs set, a row and a value"); return 1; }
+        PlugSetting(argv[2], argv[3], out, on);
         return 1;
     }
     if (!_stricmp(name, "engine.set")) {

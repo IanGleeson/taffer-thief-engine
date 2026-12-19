@@ -51,6 +51,8 @@ struct TfePlugin {
     HMODULE mod;
     TfeLog *log;                // its own log (LogFile), NULL: the engine's
     int in;                     // TfePluginLoad returned 1
+    int coop;                   // v76: SetCoop (TFE_COOP_MATCH 0, the default; TFE_COOP_LOCAL 1)
+    int rec;                    // v76: its entry in the plugin list (tfe_plugins.c g_rec)
 };
 static TfePlugin g_engineSelf = { "engine" };
 // v54: the plugin whose call into the engine is running on this thread (NULL: the engine's own work). The engine's lines
@@ -725,7 +727,7 @@ static int CoreAddKexCmds(KexCmd *cmds, int n)
 // --- the engine's settings (v49) -----------------------------------------------------------------------------------
 // Saved Games\...\tfengine.txt: one "key=value" a line ('#' starts a comment). Read once at start-up (EngineInit); a
 // missing file or key means the default. v52: the settings page writes it (EngineSettingPut); comments and unknown keys stay.
-#define TFE_VERSION "1.9.0"   // Taffer's Engine's version (the start-up log line, the settings page's Engine tab, api->engineVersion)
+#define TFE_VERSION "1.10.0"   // Taffer's Engine's version (the start-up log line, the settings page's Engine tab, api->engineVersion)
 #define TFE_SETTINGS_MAX 32768   // v59: the mods' settings too
 static char g_tfeSettings[TFE_SETTINGS_MAX];
 static int g_tfeSettingsCut;   // v52 (review): the file is longer than the buffer - never written back (it would lose the rest)

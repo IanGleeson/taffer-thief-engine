@@ -43,8 +43,15 @@ Mods' scripts reach the same functions with `TfEngine.Call("<plugin>.greet", ...
 - `MenuDeclare` (interface 4, Taffer's Engine 1.9.0) adds tabs to the pause menu or Options and buttons to the main menu, Extras or the pause menu: JSON with the lists a mod's `tfengine/tabs.json` and `tfengine/menu_entries.json` have, either or both (`{ "tabs": [ ... ], "entries": [ ... ] }`, [menu-mods.md](menu-mods.md) sections 7 and 8). Pages are menu files, so a tab's page comes from a mod: your own kpf of the plugin's name, or any enabled one. `"when": "@self.<key>"` reads your plugin's own settings. Declaring again replaces your lists; `{}` clears them. Check `TFE_API_HAS(api, MenuDeclare)` first.
 - `api->Log(self, __FILE__, __LINE__, fmt, ...)` writes to the engine's log (`tfengine_<pid>.log`), each line starting with `[plugin]`. `api->LogFile(self, "name", verbose)` gives you a file of your own instead (`name_<pid>.log`, the newest five kept). Outside test runs one call site writes at most 20 lines per 10 seconds. Pass `NULL, 0` as the site for lines that must never be dropped.
 
+## Co-op, and other plugins (interface 5, Taffer's Engine 1.10.0)
+
+- `SetCoop(self, TFE_COOP_LOCAL)` says your plugin is each player's own: looks, controls, text. Taffer's Co-op then never stops a join over it. The default, `TFE_COOP_MATCH`, is for a plugin that changes the game itself: co-op lets nobody in unless every player runs the same build of it (compared by the DLL's SHA-256). Call it in `TfePluginLoad`.
+- `Provide(self, "name", iface)` offers an interface of yours to other plugins; `Find("name")` gets one (after `TFE_EV_LOADED`, when every plugin is in). Taffer's Co-op provides `"tfcoop"`: its `tfcoop_api.h` gives the players in the co-op game and lets your plugin send messages to the other players' copies of itself. Its repository's `examples/coop_ping` uses it.
+- `PluginCount` / `PluginGet` list every copy of every plugin the engine knows, loaded or not: installed ones and copies downloaded from co-op games. `PluginAdd` and `PluginNextStart` are what Taffer's Co-op uses to keep a plugin it downloaded and to run a host's set for one start; most plugins never need them.
+
 ## Sharing it
 
 - A plugin is native code running with the game's rights. Say so in your mod's description, and publish its source if you can. The engine's README tells players to install only plugins from people they trust.
-- Extras > Mods and the Workshop handle kpf files, not DLLs. Ship the DLL in a zip that unpacks into the game folder, next to your kpf if you have one. Taffer's Co-op's downloads from a host never include DLLs.
+- Extras > Mods and the Workshop handle kpf files, not DLLs. Ship the DLL in a zip that unpacks into the game folder, next to your kpf if you have one.
+- Taffer's Co-op (0.23.0) can send a `TFE_COOP_MATCH` plugin from a host to a player who lacks it, but only when that player turned it on, in a game hosted by one of their Steam friends, and after a list of the files asks them. The copy goes to `tfengine\plugins_downloaded`, switched off, and runs for that one start of the game; the player can switch it on for good on the Plugins tab.
 - Taffer's Co-op's source shows a large plugin. `tfc_engine.c` maps its older function names onto the interface.
