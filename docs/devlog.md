@@ -243,15 +243,29 @@ HandleKey and reads user.bnd for the game's wheel keys). Now a mod lists actions
 - Built: tfengine/actions.json read per mod list (ActLoad, through the menu route like settings.json: title, actions with
   key, label, default); the keyboard page served with a heading per mod and one row per action before </body>, command
   "+tfa <mod>.<key>"; Dark commands +tfa / -tfa (type 5, the action's name) added at the menus' first file, each posting
-  TfAction to the player: data "<mod>.<key>", data2 1 / 0. Default keys: tfe_call("keys.defaults") lists the binds to make
-  (the action unbound in user.bnd, its key free, never offered before: tfengine.txt tfengine.keysOffered.<mod>), and
-  tfengine.kpf's modscript.lua runs kex.execute("bind <key> \"+tfa <mod>.<key>\"") for each, once a session.
-- Sigs RVA_SCRIPTMAN_PTR, RVA_PLAYER_OBJ, RVA_GAME_ALLOC (old-build addresses by running make_sigs.py from the current build
+  TfAction to the player: data "<mod>.<key>", data2 1 / 0. Default keys: tfe_call("keys.defaults") (tfengine.kpf's
+  modscript.lua, on the menus' pages; work only when the mod list has changed) binds an action's default when the action is
+  unbound in user.bnd, its key is free and it was never offered before (tfengine.txt tfengine.keysOffered.<mod>), as a
+  Controls row binds: the bind service (RVA_BINDSVC_PTR) switched to the rows' set 1 (vt+0xE0 get, vt+0xD8 set; the row
+  element's constructor sets +0x1CC = 1, only a "context" attribute changes it), Bind(key, "\"+tfa <mod>.<key>\"")
+  (vt+0x40, as ResetAllBindsToDefault calls it), the set put back, then SaveConfig (RVA_FN_SAVECONFIG, void, what leaving
+  Options calls: kexengine.cfg, cam_user.cfg, user.bnd).
+- Sigs RVA_SCRIPTMAN_PTR, RVA_PLAYER_OBJ, RVA_GAME_ALLOC, RVA_BINDSVC_PTR, RVA_FN_SAVECONFIG (old-build addresses by running make_sigs.py from the current build
   to the old one; RVA_PLAYER_OBJ agrees with co-op's); FEAT_KEYS (262144: 131072 is the Squirrel bridge's on its branch),
   engine.state feat.keys, the Engine tab's row "Keys for mods' actions". Docs: keys.md (new), scripts.md, README.
 - Checks: /W3 and /W4 clean; test_sigs: the current build all at their hints, the old build 0 wrong.
-- To check in the game: that "+tfa x" releases as "-tfa x" (the argument kept), the rows and heading on the page, a
-  default key bound by kex.execute and whether the game writes it to user.bnd, TfAction reaching a script.
+- In the game (etest kb, kb2; D:\ThiefTest; user OK'd; user.bnd backed up and put back byte for byte after): run 1 - the
+  rows and the heading at the end of Keyboard Bindings (a label with & < > " shown as written); the defaults were first
+  run through the Kex console's "bind" (kex.execute from modscript.lua): the engine picked h and j and left w (in use), but
+  nothing was bound - the menus' own bind set is current there, so the service calls above replaced it. Keys bound on the
+  page saved as `bind h "+tfa tfkeys.hold"`; holding H in File 6 gave pressed then released, J the same: "+tfa x" releases
+  as "-tfa x", the argument kept, so two commands serve every action. Run 2 (the service calls): "2 of 2 default keys
+  bound, user.bnd saved" at the main menu, user.bnd = the old one plus `bind h "+tfa tfkeys.hold"` and `bind j "+tfa
+  tfkeys.other"` (nothing else changed), the page shows H and J on their rows, busy and the no-default row empty; File 6:
+  H and J pressed / released in the script; after a restart nothing bound again (offered) and the keys still worked.
+  0 ERROR in both engine logs.
+- Not checked: the weapon wheel's HandleKey taking a key bound here first (it catches only its own wheel keys), pad rows
+  (options_padbinds.rml, not added), Workshop mods' names.
 
 ### 1.8.0 review fixes (18 December 2026)
 

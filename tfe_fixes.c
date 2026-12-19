@@ -3038,8 +3038,12 @@ static void TsSet(const char *key, const char *v0, char *msg, size_t mn)
 //   cMultiParm type 3, from the game's allocator RVA_GAME_ALLOC; the post copies it and the caller frees its own, as the
 //   game's wrapper does), data2 = 1 pressed / 0 released (type 1, an int). Nothing is posted outside a mission.
 // - Default keys: an action's "default" key is bound once (tfengine.txt <tfengine.keysOffered.<mod>> lists the actions
-//   offered), only when the action has no key and nothing else uses that key in user.bnd. The bind itself is the Kex
-//   console's "bind": tfengine.kpf's modscript.lua asks tfe_call("keys.defaults") and runs kex.execute for each line.
+//   offered), only when the action has no key and nothing else uses that key in user.bnd. They're bound as a Controls row
+//   binds: the bind service (RVA_BINDSVC_PTR) switched to the rows' bind set (1: kexShock2RmlElementBind's constructor;
+//   only a "context" attribute changes it), Bind(key, "\"command\""), the set put back, then the game's SaveConfig
+//   (RVA_FN_SAVECONFIG, as leaving Options does) writes user.bnd. The Kex console's "bind" (kex.execute) was tried first and
+//   bound nothing the page showed (the menus' own set is current there). tfengine.kpf's modscript.lua calls
+//   tfe_call("keys.defaults") on the menus' pages: work only when the mod list has changed.
 #define ACT_MAX 160
 typedef struct { char name[112], label[100], def[32]; int mod; } ActRow;   // name: <mod>.<key>
 static ActRow g_act[ACT_MAX];
@@ -3144,15 +3148,44 @@ static uintptr_t ActRows(void *self, uintptr_t h)
     if (r) Log("keys: Keyboard Bindings with %d rows for the mods' actions", g_acts);
     return r;
 }
-// tfe_call("keys.defaults"): the default binds to make now, "<key>\t+tfa <mod>.<key>\n" each (tfengine.kpf's modscript.lua
-// runs them with kex.execute("bind ...")). Each action is offered once: tfengine.txt keeps the offered ones per mod.
+// tfe_call("keys.defaults") (tfengine.kpf's modscript.lua, the menus): the mods' default keys bound and saved. Each action is
+// offered once (tfengine.txt keeps the offered ones per mod). The answer: how many were bound.
+#define ACT_BIND_SET 1   // the Controls rows' bind set (kexShock2RmlElementBind's constructor: +0x1CC = 1)
+static int g_actDefGen = -3;
+static int ActBind(const char (*keys)[32], const char (*cmds)[128], int n)   // game thread; how many the service took
+{
+    void **svc = *(void ***)(g_exe + RVA_BINDSVC_PTR);
+    if (!svc) return 0;
+    typedef void (*GetSetFn)(void *, int *);
+    typedef void (*SetSetFn)(void *, int, int);
+    typedef int (*BindFn)(void *, const char *, const char *);
+    int ok = 0, saved = ACT_BIND_SET;
+    __try {
+        ((GetSetFn)(*(void ***)svc)[0xE0 / 8])(svc, &saved);
+        ((SetSetFn)(*(void ***)svc)[0xD8 / 8])(svc, ACT_BIND_SET, 1);
+        for (int i = 0; i < n; i++) {
+            char q[132];
+            _snprintf_s(q, sizeof q, _TRUNCATE, "\"%s\"", cmds[i]);
+            if (((BindFn)(*(void ***)svc)[0x40 / 8])(svc, keys[i], q)) ok++;
+            else Log("ERROR keys: the game refused to bind %s to %s", keys[i], cmds[i]);
+        }
+        ((SetSetFn)(*(void ***)svc)[0xD8 / 8])(svc, saved, 1);
+        if (ok) ((void (*)(void))(g_exe + RVA_FN_SAVECONFIG))();
+    } __except (EXCEPTION_EXECUTE_HANDLER) { Log("ERROR keys: binding the default keys faulted"); }
+    return ok;
+}
 static int ActDefaults(char *out, size_t on)
 {
     out[0] = 0;
     ActLoad();
+    if (g_actGen == g_actDefGen) return 0;   // done for this mod list
+    g_actDefGen = g_actGen;
+    if (!g_acts) return 0;
     static char bnd[131072];
+    static char keys[ACT_MAX][32], cmds[ACT_MAX][128];
+    int nb = 0;
     char path[MAX_PATH];
-    size_t got = 0, o = 0;
+    size_t got = 0;
     _snprintf_s(path, sizeof path, _TRUNCATE, "%s\\user.bnd", SaveDir());
     FILE *f = NULL;
     if (SaveDir()[0] && fopen_s(&f, path, "rb") == 0 && f) { got = fread(bnd, 1, sizeof bnd - 1, f); fclose(f); }
@@ -3196,15 +3229,18 @@ static int ActDefaults(char *out, size_t on)
             }
             if (cmdBound) continue;   // the player has a key for it already
             if (keyBound) { Log("keys: %s's default key %s is in use - left for the player to choose", r->name, r->def); continue; }
-            int k2 = _snprintf_s(out + o, on - o, _TRUNCATE, "%s\t%s\n", r->def, cmd);
-            if (k2 > 0) o += (size_t)k2;
-            // the next action of this pass mustn't take the same key
-            size_t bl = strlen(bnd);
-            _snprintf_s(bnd + bl, sizeof bnd - bl, _TRUNCATE, "\nbind %s \"%s\"\n", r->def, cmd);
-            Log("keys: %s gets its default key %s", r->name, r->def);
+            if (nb < ACT_MAX) {
+                strcpy_s(keys[nb], sizeof keys[nb], r->def); strcpy_s(cmds[nb], sizeof cmds[nb], cmd); nb++;
+                size_t bl = strlen(bnd);   // the next action of this pass mustn't take the same key
+                _snprintf_s(bnd + bl, sizeof bnd - bl, _TRUNCATE, "\nbind %s \"%s\"\n", r->def, cmd);
+            }
         }
         if (strcmp(offered, was)) EngineSettingPut(sk, offered);
     }
+    int ok = nb ? ActBind(keys, cmds, nb) : 0;
+    for (int i = 0; i < nb; i++) Log("keys: %s gets its default key %s", cmds[i] + 5, keys[i]);
+    if (nb) Log("keys: %d of %d default keys bound, user.bnd saved", ok, nb);
+    _snprintf_s(out, on, _TRUNCATE, "%d", ok);
     return 1;
 }
 // +tfa / -tfa <mod>.<key> (game thread): TfAction to the player
@@ -3254,7 +3290,7 @@ static void ActStart(void)   // game thread: the menus' first file (the Dark con
 }
 static void InstallModKeys(void)   // DllMain: the addresses
 {
-    if (!RVA_SCRIPTMAN_PTR || !RVA_PLAYER_OBJ || !RVA_GAME_ALLOC || !RVA_CMD_SETS || !RVA_CMD_TABLE || !RVA_CMD_COUNTS) { Log("keys: the game's code isn't where expected - mods' keys off"); return; }
+    if (!RVA_SCRIPTMAN_PTR || !RVA_PLAYER_OBJ || !RVA_GAME_ALLOC || !RVA_BINDSVC_PTR || !RVA_FN_SAVECONFIG || !RVA_CMD_SETS || !RVA_CMD_TABLE || !RVA_CMD_COUNTS) { Log("keys: the game's code isn't where expected - mods' keys off"); return; }
     if (!(g_tfeFeat & FEAT_EXT)) { Log("keys: the menu files' route isn't in - mods' keys off"); return; }
     InterlockedOr(&g_tfeFeat, FEAT_KEYS_ADDRS);
 }
