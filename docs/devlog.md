@@ -230,6 +230,10 @@ The branches squirrel-bridge (v72) and mod-keybinds (v73) merged into main as pa
 places: the feature flags (FEAT_SQUIRREL 131072, FEAT_KEYS 262144 / FEAT_KEYS_ADDRS 524288), engine.state's feat (scripts,
 keys), the menus' first file (the menus' thread noted, then +tfa / -tfa added) and EngineFeatures (the bridge, then the keys);
 tfe_sigs.h made again from the merged list (49 entries). Scripts' TfEngine.Call refuses keys.defaults (the menus' work).
+- Combined smoke test in the game (etest cb, the merged dxgi.dll with tfsqtest.kpf and tfkeys.kpf together; user OK'd;
+  user.bnd backed up and put back byte for byte): the Engine tab's "Engine calls from scripts" and "Keys for mods' actions"
+  both On; default keys h and j bound, w left; File 6: tfsqtest 25/25 (with TfEngine.Call("keys.defaults") refused: "for the
+  menus only"), H and J pressed / released in the key test's script, scripts and menus on one thread; 0 ERROR.
 
 ### Keys for mods' actions: review fixes (19 December 2026, still 1.8.0; branch mod-keybinds)
 
