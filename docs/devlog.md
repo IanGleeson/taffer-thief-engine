@@ -937,6 +937,23 @@ buttons for pages.
     sources, TfShop after a restart / load, comments.
   - Checked, not a fault: reason 3 can't be stale. RVA_END_NEXT is the metagame's state (0x436DB0): its case 0x12
     sets 3 at once, so a later quit doesn't read 0x12.
-  - Open (not run since the review fixes): the won path (end 1), a quick load during a mission, a failed buy, and
-    co-op's client, whose shop run starts a mission for a moment before loading the host's save (that run gets "start"
-    and the TfShop record; the real mission then gets "load").
+  - Open: a quick load during a mission (F9 loads the player's own quick save, so the tests don't use it; it goes
+    through LoadSave like the pause menu's Load), and co-op's client, whose shop run starts a mission for a moment
+    before loading the host's save (that run gets "start" and the TfShop record; the real mission then gets "load").
+- Tests 3 and 4 after the review fixes. Test 3 passed: a failed buy (910 gold, 300 in hand) sent no "buy" and wasn't
+  recorded; a buy, End Game, New Game and a buy gave TfShop Broadhead x1 (reset at the main menu); a script setting
+  every goal done gave the 7 TfObjective at once, then "end" 1. Test 4 failed: File 6 loaded again from the pause menu
+  gave "end" 3, then the saved game's restored goals as 15 TfObjective, a second "end" 0, and "start" for the loaded
+  mission. Two guarded patches on the old checks (ended until sim time went back or a load; then until the database
+  reset) left it the same: the mission's start, load and end were guessed from the player object, sim time going back,
+  LoadSave's return and an "ended" flag, and LoadSave only starts a load (the ended mission's frames came after it).
+- Rewritten as one state (user: "is that a clean root fix? looks like a patch"), driven by the game's own steps:
+  idle -> running at the first sim frame with a player ("start", or "load" when LoadSave was asked since); running ->
+  ended at EndMission's ChangeMode, or when LoadSave is asked during the mission ("end" 3); any -> idle at the database
+  reset (the sim-time client's message 0x80000, data low byte 0). The ended mission's last frames, its ChangeMode and the
+  saved game's restored goals count for nothing until the reset. The sim time and player object only gate the first
+  frame. A log line per state change (12) and per database message (16).
+- Test 5 passed: File 6 from the main menu (load, steps), from the pause menu ("end" 3 from LoadSave: the pause menu's
+  Load never passes EndMission, then the reset, then "load", no TfObjective in between), Restart ("end" 3 from
+  EndMission, reset, "start"), End Game ("end" 0) and New Game ("start"). Database messages seen: 0 (reset, twice per
+  load), 3 at the first menu, then for a load 00040201 / 00040204, 00020001 / 00020004, 00011901 / 00011904, 4.

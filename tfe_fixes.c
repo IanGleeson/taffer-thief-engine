@@ -4243,15 +4243,29 @@ static void ShopTell(void)   // TfShop: data = the item (an archetype's object i
     g_shopMoves = 0;
 }
 
-// --- the mission: start / load (each sim frame) and end (the loop manager's ChangeMode) ------------------------------
-// A mission runs while the player object exists; sim time is 0 at its start and a saved game's own after a load
-// (RVA_FN_LOADSAVE, wrapped). Told after a sim frame (the sim-time loop client's frame message, RVA_FN_SIMTIME_MSG:
-// only while a mission runs, never in the menus), so the scripts have begun and the message arrives in play.
-// (The menus' update doesn't run in play: the first test, 19 December 2026, got "start" only when the pause menu opened.)
+// --- the mission: one state, driven by the game's own steps -----------------------------------------------------------
+// The sim-time loop client (RVA_FN_SIMTIME_MSG, wrapped) gets the database messages and, while a mission runs, a frame
+// message per sim frame; the loop manager's ChangeMode with EndMission's mode description is where a mission ends.
+//   idle    -> running  the first sim frame with a player (sim time > 0, so every script has had BeginScript): "start",
+//                       or "load" when a saved game's load was asked since (RVA_FN_LOADSAVE)
+//   running -> ended    EndMission's ChangeMode: "end" with the reason; or LoadSave asked during the mission (the
+//                       pause menu's Load doesn't pass EndMission, test 5): "end" 3 while its scripts are still there
+//   any     -> idle     the database reset (before every load and new mission)
+// The ended mission runs on a moment after "end" (frames, the load's ChangeMode, a saved game's goals being restored):
+// none of that counts until the reset. (Tests 1-4 of 19 December 2026 found each way the earlier guesses failed: the
+// menus' update doesn't run in play; a saved game loaded from the main menu passes EndMission's ChangeMode; LoadSave only
+// starts a load, the ended mission's frames came after it.)
+enum { MIS_IDLE, MIS_RUNNING, MIS_ENDED };
 typedef long (*LoadSaveFn)(void *path);
 static LoadSaveFn volatile g_loadSaveNext;
-static volatile LONG g_misLoaded;
-static int g_misPlayer, g_misLastSim, g_misOn;
+static int g_misOn, g_misState, g_misLoadAsked;   // game thread
+static const char *const MIS_NAMES[] = { "idle", "running", "ended" };
+static void MisState(int s, const char *why)
+{
+    static int logged;
+    if (logged < 12 || g_verbose) { logged++; Log("events: mission %s -> %s (%s)", MIS_NAMES[g_misState], MIS_NAMES[s], why); }
+    g_misState = s;
+}
 // TfObjective changes wait here until the sim frame's end (posted then) or the mission's end (sent before "end"), so the
 // last goal's change isn't lost when it ends the mission in the same frame (review: a posted message still queued at the
 // end never arrives)
@@ -4266,45 +4280,44 @@ static void ObjFlush(int send)
     g_objN = 0;   // a handler's own changes queue afresh
     for (i = 0; i < n; i++) ScriptMsg(send, "TfObjective", NULL, q[i].g, q[i].st, q[i].vis);
 }
-// the mission's end: told once (cleared first: a handler that ends the mission again comes back here), its waiting
-// objective changes sent before it so the handlers run before the mission stops
-static void MissionEnd(int reason)
+// the mission's end: told once (the state changes first: a handler that ends the mission again finds it ended), its
+// waiting objective changes sent before it so the handlers run before the mission stops
+static void MissionEnd(int reason, const char *why)
 {
-    g_misPlayer = 0;
+    MisState(MIS_ENDED, why);
     ObjFlush(1);
     ScriptMsg(1, "TfMission", "end", 0, reason, 0);
 }
 static long LoadSaveWrap(void *path)
 {
-    // (review) a load that doesn't pass EndMission (quick load, a plugin's own call): the running mission ends here
-    if (g_misOn && g_misPlayer && *(int *)(g_exe + RVA_PLAYER_OBJ) > 0) MissionEnd(3);
+    if (g_misOn && g_misState == MIS_RUNNING) MissionEnd(3, "a load asked during the mission");
     long hr = g_loadSaveNext(path);
-    if (hr >= 0) InterlockedExchange(&g_misLoaded, 1);
+    if (hr >= 0) g_misLoadAsked = 1;
     return hr;
 }
-static void MissionTick(void)   // after each sim frame (game thread)
+static void MissionFrame(void)   // after each sim frame (game thread)
 {
     HooksLate();
     if (!g_misOn) return;
-    int player = *(int *)(g_exe + RVA_PLAYER_OBJ);
-    if (player <= 0) { g_misPlayer = 0; return; }
-    int sim = *(int *)(g_exe + RVA_SIM_TIME_MS);
-    if (sim <= 0) return;   // not run yet (a new mission's first frames, a restart)
-    int loaded = (int)InterlockedExchange(&g_misLoaded, 0);
-    if (g_misPlayer == 0 || loaded || sim < g_misLastSim) {
-        ScriptMsg(0, "TfMission", loaded ? "load" : "start", 0, 0, 0);
-        if (loaded) g_shopMoves = 0; else ShopTell();
-        g_objN = 0;   // none of the last mission's
-    }
-    g_misPlayer = player; g_misLastSim = sim;
-    if (g_objN) ObjFlush(0);
+    if (g_misState == MIS_RUNNING) { if (g_objN) ObjFlush(0); return; }
+    if (g_misState != MIS_IDLE || *(int *)(g_exe + RVA_PLAYER_OBJ) <= 0 || *(int *)(g_exe + RVA_SIM_TIME_MS) <= 0) return;
+    int loaded = g_misLoadAsked;
+    g_misLoadAsked = 0; g_objN = 0;
+    MisState(MIS_RUNNING, loaded ? "load" : "start");
+    ScriptMsg(0, "TfMission", loaded ? "load" : "start", 0, 0, 0);
+    if (loaded) g_shopMoves = 0; else ShopTell();
 }
 typedef long long (*SimMsgFn)(void *, int, unsigned *);
 static SimMsgFn volatile g_simMsgNext;
 static long long SimMsgWrap(void *self, int msg, unsigned *data)   // the sim-time loop client's messages (game thread)
 {
     long long r = g_simMsgNext(self, msg, data);
-    if (msg == 0x40) __try { MissionTick(); } __except (EXCEPTION_EXECUTE_HANDLER) { if (g_misOn) { g_misOn = 0; Log("ERROR events: the mission's frame check faulted (exception %08lX) - TfMission / TfShop off", GetExceptionCode()); } }
+    if (msg == 0x80000 && data && g_misOn) {   // a database message: data[0] low byte 0 = reset
+        static int logged;
+        if (logged < 16 || g_verbose) { logged++; Log("events: database message %08X", data[0]); }
+        if ((data[0] & 0xFF) == 0) { g_objN = 0; MisState(MIS_IDLE, "the database reset"); }
+    }
+    if (msg == 0x40) __try { MissionFrame(); } __except (EXCEPTION_EXECUTE_HANDLER) { if (g_misOn) { g_misOn = 0; Log("ERROR events: the mission's frame check faulted (exception %08lX) - TfMission / TfShop off", GetExceptionCode()); } }
     return r;
 }
 // reason: 1 won (MISSION_COMPLETE), 2 died (player mode 7), 3 restart or load, 0 any other end (quit, the menu)
@@ -4312,9 +4325,7 @@ typedef long long (*LoopModeFn)(void *, int, const void *);
 static LoopModeFn volatile g_loopModeNext;
 static long long LoopModeWrap(void *self, int kind, const void *desc)   // game thread
 {
-    // only a mission the scripts were told of ("start" / "load"): a saved game loaded from the main menu passes here too,
-    // its player object already made (test 2, 19 December 2026: "end 0" before the "load")
-    if (g_misOn && g_misPlayer && kind == 2 && desc == (const void *)(g_exe + RVA_LOOP_ENDDESC) && *(int *)(g_exe + RVA_PLAYER_OBJ) > 0) {
+    if (g_misOn && g_misState == MIS_RUNNING && kind == 2 && desc == (const void *)(g_exe + RVA_LOOP_ENDDESC)) {
         int reason = 0;
         __try {
             void **q = QuestIface();
@@ -4323,7 +4334,7 @@ static long long LoopModeWrap(void *self, int kind, const void *desc)   // game 
             if (!reason && pm && *(int *)(pm + OFF_PMODE_MODE) == 7) reason = 2;
             if (!reason && *(int *)(g_exe + RVA_END_NEXT) == 0x12) reason = 3;
         } __except (EXCEPTION_EXECUTE_HANDLER) { }
-        MissionEnd(reason);
+        MissionEnd(reason, "EndMission");
     }
     return g_loopModeNext(self, kind, desc);
 }
@@ -4356,7 +4367,7 @@ static void ObjTell(void *q, int g)   // TfObjective: data = the goal, data2 = i
 }
 static int QLocalSetWrap(void *q, const char *n, int v)
 {
-    int vis, g = g_misPlayer ? ObjGoal(n, &vis) : -1, old = 0, had = 0;
+    int vis, g = g_misState == MIS_RUNNING ? ObjGoal(n, &vis) : -1, old = 0, had = 0;
     if (g >= 0) __try { had = QuestExists((void **)q, n); old = had ? QuestGet((void **)q, n) : 0; } __except (EXCEPTION_EXECUTE_HANDLER) { g = -1; }
     int r = g_qLocalSetNext(q, n, v);
     if (g >= 0 && (!had || old != v)) ObjTell(q, g);
@@ -4364,14 +4375,14 @@ static int QLocalSetWrap(void *q, const char *n, int v)
 }
 static int QLocalCreateWrap(void *q, const char *n, int v, int type)
 {
-    int vis, g = g_misPlayer ? ObjGoal(n, &vis) : -1, old = 0, had = 0;
+    int vis, g = g_misState == MIS_RUNNING ? ObjGoal(n, &vis) : -1, old = 0, had = 0;
     if (g >= 0) __try { had = QuestExists((void **)q, n); old = had ? QuestGet((void **)q, n) : 0; } __except (EXCEPTION_EXECUTE_HANDLER) { g = -1; }
     int r = g_qLocalCreateNext(q, n, v, type);
     if (g >= 0 && (!had || old != v)) ObjTell(q, g);
     return r;
 }
 
-// the loop manager's and the quest data's slots, once their services answer (game thread: the menus' update, MissionTick).
+// the loop manager's and the quest data's slots, once their services answer (game thread: the menus' update, MissionFrame).
 // Both only with the mission events on: TfObjective goes only to a mission told "start" / "load".
 static int g_hooksLate;   // 0 not yet, 1 done
 static void HooksLate(void)
