@@ -3604,7 +3604,7 @@ typedef struct { char menu[24], owner[72], key[52], label[100], page[100], frame
 static TabRow g_tab[TAB_MAX];
 static int g_tabs;
 #define ENT_MAX 48
-typedef struct { char menu[24], owner[72], key[56], label[100], act[8], target[204], after[124], when[124]; } EntRow;
+typedef struct { char menu[24], owner[72], key[56], label[100], act[8], target[204], after[124], when[124], place[8]; } EntRow;   // place: "first" (page 1 if it can) or ""
 static EntRow g_ent[ENT_MAX];
 static int g_ents;
 static int g_menuGen = -3;
@@ -3649,7 +3649,7 @@ static const char *MenuNotText(JVal *a, const char *const *keys)
     return NULL;
 }
 static const char *const TAB_KEYS[] = { "menu", "key", "label", "page", "frame", "after", "when", NULL };
-static const char *const ENT_KEYS[] = { "menu", "key", "label", "after", "when", "page", "dialog", "lua", "hide", NULL };
+static const char *const ENT_KEYS[] = { "menu", "key", "label", "after", "when", "page", "dialog", "lua", "hide", "place", NULL };
 static void MenuTabRows(void *self, const char *owner, int m, JVal *list, const char *file, int *dropped)
 {
     int row = 0;
@@ -3694,6 +3694,7 @@ static void MenuEntRows(const char *owner, JVal *list, const char *file, int *dr
         const char *when = a->type == 'o' ? JStrOf(a, "when") : NULL;
         const char *page = a->type == 'o' ? JStrOf(a, "page") : NULL, *dialog = a->type == 'o' ? JStrOf(a, "dialog") : NULL;
         const char *lua = a->type == 'o' ? JStrOf(a, "lua") : NULL, *hide = a->type == 'o' ? JStrOf(a, "hide") : NULL;
+        const char *place = a->type == 'o' ? JStrOf(a, "place") : NULL;
         const char *nt = a->type == 'o' ? MenuNotText(a, ENT_KEYS) : NULL;
         if (nt) { Log("ERROR entries: %s's %s: entry %d: \"%s\" is text in quotes - left out", owner, file, row + 1, nt); continue; }
         char hkey[56];
@@ -3707,6 +3708,7 @@ static void MenuEntRows(const char *owner, JVal *list, const char *file, int *dr
         if (!hide && (!label || !MsTextOk(label, 96))) { Log("ERROR entries: %s.%s: \"label\" is one line of at most 96 characters - the key used", owner, key); label = NULL; }
         if (after && !MsTextOk(after, 120)) after = NULL;
         if (when && !MsTextOk(when, 120)) { Log("ERROR entries: %s.%s: \"when\" isn't readable - always used", owner, key); when = NULL; }
+        if (place && _stricmp(place, "first")) { Log("ERROR entries: %s.%s: \"place\" is \"first\" or left out - ignored", owner, key); place = NULL; }
         int dup = 0;
         for (int i = 0; i < g_ents && !dup; i++) dup = !_stricmp(g_ent[i].owner, owner) && !_stricmp(g_ent[i].key, key) && !_stricmp(g_ent[i].menu, menu);
         if (dup) { Log("ERROR entries: %s.%s is listed twice for %s - the second left out", owner, key, menu); continue; }
@@ -3721,6 +3723,7 @@ static void MenuEntRows(const char *owner, JVal *list, const char *file, int *dr
         strncpy_s(r->target, sizeof r->target, page ? page : dialog ? dialog : lua ? lua : hide, _TRUNCATE);
         strcpy_s(r->after, sizeof r->after, after ? after : "");
         strcpy_s(r->when, sizeof r->when, when ? when : "");
+        strcpy_s(r->place, sizeof r->place, place ? "first" : "");
     }
 }
 // one text's lists (want: 1 "tabs", 2 "entries"; need: those it must have, a mod's file its own list)
@@ -3841,10 +3844,11 @@ static int EntListText(char *out, size_t on)   // tfe_call("entries.list"): "ret
     size_t o = (size_t)k;
     for (int i = 0; i < g_ents; i++) {
         const EntRow *r = &g_ent[i];
-        char nq[60], mq[160], kq[130], lq[220], aq[24], tq[440], fq[260], wq[260];
+        char nq[60], mq[160], kq[130], lq[220], aq[24], tq[440], fq[260], wq[260], pq[20];
         TsLuaStr(nq, sizeof nq, r->menu); TsLuaStr(mq, sizeof mq, r->owner); TsLuaStr(kq, sizeof kq, r->key); TsLuaStr(lq, sizeof lq, r->label);
         TsLuaStr(aq, sizeof aq, r->act); TsLuaStr(tq, sizeof tq, r->target); TsLuaStr(fq, sizeof fq, r->after); TsLuaStr(wq, sizeof wq, r->when);
-        k = _snprintf_s(out + o, on - o, _TRUNCATE, "  { menu = %s, mod = %s, key = %s, label = %s, act = %s, target = %s, after = %s, when = %s },\n", nq, mq, kq, lq, aq, tq, fq, wq);
+        TsLuaStr(pq, sizeof pq, r->place);
+        k = _snprintf_s(out + o, on - o, _TRUNCATE, "  { menu = %s, mod = %s, key = %s, label = %s, act = %s, target = %s, after = %s, when = %s, place = %s },\n", nq, mq, kq, lq, aq, tq, fq, wq, pq);
         if (k < 0) { out[o] = 0; break; }
         o += (size_t)k;
     }

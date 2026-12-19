@@ -218,3 +218,79 @@ tfe_popup_title {
     line-height: 70dp;
     text-align: center;
 }
+
+/* ---- Pages of a menu's buttons (tfe_ui.entries_put): the buttons of the other pages hidden, an arrow each side ------ */
+.tfe_offpage {
+    display: none;
+}
+
+tfe_pagearrow {
+    position: absolute;
+    display: block;
+    width: 40dp;
+    height: 48dp;
+}
+
+tfe_pagearrow.left {
+    decorator: image(arrow_left_idle);
+}
+
+tfe_pagearrow.left:hover {
+    decorator: image(arrow_left_hover);
+}
+
+tfe_pagearrow.right {
+    decorator: image(arrow_right_idle);
+}
+
+tfe_pagearrow.right:hover {
+    decorator: image(arrow_right_hover);
+}
+
+tfe_pagearrow.tfe_end {
+    opacity: 0.3;
+    pointer-events: none;
+}
+
+tfe_pagenum {
+    position: absolute;
+    display: block;
+    width: 120dp;
+    height: 30dp;
+    font-size: 16pt;
+    line-height: 30dp;
+    text-align: center;
+    color: var(--button-color);
+}
+
+/* the main menu and Extras: main_items at 1251, 124dp (376 x 956dp) in menu_container */
+tfe_pagearrow.tfe_pg_main.left, tfe_pagearrow.tfe_pg_extras.left {
+    left: 1205dp;
+    top: 578dp;
+}
+
+tfe_pagearrow.tfe_pg_main.right, tfe_pagearrow.tfe_pg_extras.right {
+    left: 1633dp;
+    top: 578dp;
+}
+
+tfe_pagenum.tfe_pg_main, tfe_pagenum.tfe_pg_extras {
+    left: 1593dp;
+    top: 630dp;
+}
+
+/* the pause menu: sim_left at 52, 355dp in sim_container, its six painted slots 310 x 614dp */
+tfe_pagearrow.tfe_pg_pause.left {
+    left: 6dp;
+    top: 638dp;
+}
+
+tfe_pagearrow.tfe_pg_pause.right {
+    left: 368dp;
+    top: 638dp;
+}
+
+tfe_pagenum.tfe_pg_pause {
+    left: 147dp;
+    top: 975dp;
+}

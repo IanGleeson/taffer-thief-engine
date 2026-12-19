@@ -3,3 +3,7 @@
 tfe_ext.on("load", function(document)
     if tfe_ui ~= nil then tfe_ui.entries_put(document, "main") end
 end)
+-- the column's page again on show (the game's own on_show sets the end tiles on its first and last buttons)
+tfe_ext.on("show", function(document)
+    if tfe_ui ~= nil then tfe_ui.entries_show("main") end
+end)

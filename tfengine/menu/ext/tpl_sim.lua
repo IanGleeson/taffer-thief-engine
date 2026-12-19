@@ -71,6 +71,7 @@ tfe_ext.on("show", P.show)
 
 -- mods' buttons in the pause menu's left column (tfengine/menu_entries.json, "menu": "pause")
 tfe_ext.on("load", function(document) if U ~= nil then U.entries_put(document, "pause") end end)
+tfe_ext.on("show", function(document) if U ~= nil then U.entries_show("pause") end end)
 
 -- PgUp / PgDn and the gamepad's bumpers through every tab, as in Options (lua/sim.lua runs again with each pause page: its
 -- fresh table is wrapped once)

@@ -64,7 +64,7 @@ Elements styled by tfe_ui.rcss:
 - `tfe_ui.call_table(name, ...)`: `tfe_call(name, ...)`'s Lua source run into a table, or nil.
 - `tfe_ui.place(list, add)`: entries put after the entry their `after` names (an `id`), as menu tabs and entries are placed.
 - `tfe_ui.add(document, parent, tag, id)`: a new element in parent (made and inserted, ready to use).
-- `tfe_ui.entries_put(document, menu)`: the mods' menu entries put into this page (the engine's own pages call it).
+- `tfe_ui.entries_put(document, menu)`: the mods' menu entries put into this page (the engine's own pages call it) and the column split into pages when they don't all fit; `tfe_ui.page_step(menu, dir)` turns them, `tfe_ui.entries_show(menu)` shows the current page again.
 - `tfe_ui.look_add(name, sizes)`: a tab bar look of your own (above).
 - Is it there? `load(tfe_call("engine.state"))().feat.tabs` is true when the engine serves menu tabs and entries; `tfe_ui ~= nil` when the library is linked in (tfengine.kpf enabled).
 

@@ -776,3 +776,25 @@ Subagent review (three reviewers: the engine's C, the menus' Lua and stylesheets
 - Offline test 29/29 (new: a field not text, `{}` clearing, a long page key's chain line).
 - Left: indices from the mod list can name another mod for one call if cam_mod.ini is rewritten mid-call (harmless);
   a game page whose body the engine can't read gets no template handlers (logged).
+
+Pages of buttons (user: "we want to allow a large number of buttons for all screens", then "arrows at the left/right so
+they can scroll that way"): entries no longer get dropped. Page 1 is the game's column (main menu / Extras 8 tiles, the
+pause menu its 6 painted slots, checked on a screenshot: a 7th button had no plate), filled by `"place": "first"`
+entries, then the others, placed by `after`; the rest go on more pages in mod-list order (an entry after another of
+them stays with it). `.tfe_offpage` hides the other pages' buttons; `tfe_pagearrow` left / right beside the column (the
+game's arrow sprites, greyed at the ends) and `tfe_pagenum` under it, placed from the columns' own measurements; keys
+through a document keydown listener (Left / Right; the bumpers too in the main menu and Extras, where they do nothing
+else); the end tiles (first / last) set on each page and again on show, after the game's own on_show. C: the entries'
+`place` field ("first" or nothing) in entries.list. Checked in plain Lua against a fake RmlUi document: main menu with
+Co-op (place first) and 11 more, Intro hidden: page 1 Continue .. Quit with Co-op and one more (8), page 2 eight, page 3
+two; Right / bumper / Left turn them, focus moves to each page's first button, the arrows grey at the ends. Not seen
+in the game yet. Co-op's entry has `"place": "first"`.
+
+In the game (runs pg1, pg2; the test mod with 10 main, 6 Extras and 3 pause entries, Intro hidden): main menu page 1
+Continue .. Quit with Co-op and Main 1, "1 / 3", Right to Main 2-9, Main 10, Left back; Extras Vault .. Back, page 2;
+pause menu the game's six, page 2 Pause 1-3 in the painted slots. Fixed from pg1: Right also moved the focus to the
+Campaign button (the menu's own spatial nav): handled keys now stop the event; Esc on a later page did nothing (the
+button it presses, Back / Continue, is on page 1, hidden): Esc (or the gamepad's B) there goes back to page 1, a
+second Esc works as before; the engine's own Extras link has `"place": "first"` (the test mod, listed first, had
+pushed it to page 2). pg2: all three right; Esc twice on the pause menu's page 2 = page 1, then back in the game. 0
+ERROR. Not tried: the gamepad (bumpers, B), clicking the arrows.

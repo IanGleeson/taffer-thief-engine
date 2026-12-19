@@ -225,24 +225,44 @@ end
 -- buttons of that menu. The game's buttons are known by what they open (their onclick): "after" names one of them, or
 -- another entry (<mod>.<key>); without it, an entry goes before the menu's last button (Quit, Back, End Game). An entry
 -- with "hide" takes one of the game's buttons away (and leaves room for another entry).
--- slots: the buttons the column holds (main_items 956dp of 112dp tiles; sim_left 815dp of 84dp with 22dp gaps); ends: the
--- top and bottom tiles have their own pictures (classes first / last), set again here (main.lua does it on show itself)
+-- A column holds `slots` buttons (main_items: 956dp of 112dp tiles; the pause menu: its six painted slots). Page 1 is the
+-- game's column: its buttons, then the entries with "place": "first", then the others while there is room. The rest go on
+-- more pages of the column, in mod-list order; an arrow at each side of the column (Left / Right, the bumpers in the main
+-- menu and Extras) turns them. ends: the top and bottom tiles have their own pictures (classes first / last), set here
+-- after each change.
 U.MENUS = U.MENUS or {
-    main = { box = "main_items", tag = "main_link", slots = 8, buttons = {
+    main = { box = "main_items", tag = "main_link", slots = 8, ends = true, bumpers = true, buttons = {
         { "continue", "continue_click" }, { "newGame", "mission_new.rml" }, { "loadGame", "load_game.rml" },
         { "options", "push_options_menu" }, { "intro", "thief.intro" }, { "extras", "main_extras.rml" }, { "quit", "dialog_quit" } } },
-    extras = { box = "main_items", tag = "main_link", slots = 8, ends = true, buttons = {
+    extras = { box = "main_items", tag = "main_link", slots = 8, ends = true, bumpers = true, buttons = {
         { "vault", "vault_folder" }, { "mods", "mods.rml" }, { "achievements", "achievements.rml" },
         { "credits", "credits.rml" }, { "back", "pop_menu" } } },
-    pause = { box = "sim_left", tag = "sim_button", class = "nav_auto", slots = 7, buttons = {
+    pause = { box = "sim_left", tag = "sim_button", class = "nav_auto", slots = 6, buttons = {
         { "continue", "pop_or_continue" }, { "saveGame", "save_game.rml" }, { "loadGame", "load_game.rml" },
         { "options", "push_options_menu" }, { "restart", "dialog_restart" }, { "endGame", "dialog_end" } } },
 }
+U.pages = U.pages or {}   -- by menu: { box, M, pages = { { element, ... }, ... }, cur } (made again each time the page loads)
 
 local function entry_click(e)
     if e.act == "page" then return "kex.push_menu('" .. e.target .. "')" end
     if e.act == "dialog" then return "kex.open_dialog('" .. e.target .. "')" end
     return e.target
+end
+
+local function entry_el(doc, box, M, e, before)   -- the entry's button, made before element `before` (nil: at the end)
+    local id = "tfe_entry_" .. string.gsub(e.id, "[^%w]", function(c) return string.format("_%02x", string.byte(c)) end)   -- (review) one id per entry
+    local el = doc:GetElementById(id)
+    if el ~= nil then return el end
+    local holder = doc:CreateElement(M.tag)
+    if before ~= nil then el = box:InsertBefore(holder, before) or before.previous_sibling
+    else el = box:AppendChild(holder) or box.last_child end
+    if el == nil then return nil end
+    el:SetAttribute("id", id)
+    if M.class ~= nil then el:SetClass(M.class, true) end
+    el:SetAttribute("onclick", entry_click(e))
+    el.inner_rml = "<span>" .. U.esc(e.label) .. "</span>"
+    if gscript ~= nil and gscript.hover_tick ~= nil then gscript.hover_tick(el) end
+    return el
 end
 
 -- the menu's entries put into this page (once: a page loads once each time it opens)
@@ -251,16 +271,18 @@ function U.entries_put(doc, menu)
     if M == nil then return end
     local box = doc:QuerySelector(M.box)
     if box == nil then return end
+    U.pages[menu] = nil
     local all = U.call_table("entries.list")
     if all == nil then return end
     -- the game's buttons on this page, by what they open
-    local game, els = {}, {}
+    local game, els, gameEls = {}, {}, {}
     for _, el in ipairs(box:GetElementsByTagName(M.tag)) do
         local click = el:GetAttribute("onclick") or ""
         for _, b in ipairs(M.buttons) do
             if els[b[1]] == nil and string.find(click, b[2], 1, true) then
                 els[b[1]] = el
                 game[#game + 1] = { id = b[1] }
+                gameEls[#gameEls + 1] = el
             end
         end
     end
@@ -274,45 +296,109 @@ function U.entries_put(doc, menu)
                 if el ~= nil and not el:IsClassSet("tfe_hidden") then el:SetClass("tfe_hidden", true); hidden = hidden + 1 end
             else
                 e.id = e.mod .. "." .. e.key
-                if e.after == nil or e.after == "" then e.after = before_last end
                 add[#add + 1] = e
             end
         end
     end
-    -- the room left: every game button counted (Continue's data-if may hide it only after this), less those hidden here
+    -- page 1's room: every game button counted (Continue's data-if may hide it only after this), less those hidden here
     local room = math.max(0, M.slots - (#game - hidden))
-    if #add > room then
-        local names = {}
-        for i = room + 1, #add do names[#names + 1] = add[i].id end
-        print("tfe_ui: only " .. room .. " more buttons fit in the " .. menu .. " menu - left out: " .. table.concat(names, ", "))
-        for i = #add, room + 1, -1 do table.remove(add, i) end
-    end
-    if #add == 0 then U.ends(box, M); return end
-    -- each one after the button or entry before it in the merged order
-    local order = U.place(game, add)
+    local first, rest = {}, {}
+    for _, e in ipairs(add) do if e.place == "first" then first[#first + 1] = e end end
+    for _, e in ipairs(add) do if e.place ~= "first" then first[#first + 1] = e end end
+    for i = #first, room + 1, -1 do table.insert(rest, 1, table.remove(first, i)) end
+    -- page 1: each one after the button or entry before it in the merged order
+    for _, e in ipairs(first) do if e.after == nil or e.after == "" then e.after = before_last end end
+    local page1 = {}
     local prev = nil
-    for _, e in ipairs(order) do
-        if els[e.id] ~= nil then
-            prev = els[e.id]
+    for _, e in ipairs(U.place(game, first)) do
+        if els[e.id] ~= nil then prev = els[e.id]
         elseif prev ~= nil then
-            local id = "tfe_entry_" .. string.gsub(e.id, "[^%w]", function(c) return string.format("_%02x", string.byte(c)) end)   -- (review) one id per entry
-            local el = doc:GetElementById(id)
-            if el == nil then
-                local holder, nxt = doc:CreateElement(M.tag), prev.next_sibling
-                if nxt ~= nil then el = box:InsertBefore(holder, nxt) or nxt.previous_sibling
-                else el = box:AppendChild(holder) or box.last_child end
-                if el ~= nil then
-                    el:SetAttribute("id", id)
-                    if M.class ~= nil then el:SetClass(M.class, true) end
-                    el:SetAttribute("onclick", entry_click(e))
-                    el.inner_rml = "<span>" .. U.esc(e.label) .. "</span>"
-                    if gscript ~= nil and gscript.hover_tick ~= nil then gscript.hover_tick(el) end
-                end
-            end
+            local el = entry_el(doc, box, M, e, prev.next_sibling)
             if el ~= nil then els[e.id] = el; prev = el end
         end
     end
-    U.ends(box, M)
+    for _, el in ipairs(box:GetElementsByTagName(M.tag)) do page1[#page1 + 1] = el end
+    -- the other pages: the rest in mod-list order (one after another of them kept together), at the column's end
+    local P = { box = box, M = M, pages = { page1 }, cur = 1, menu = menu }
+    if #rest > 0 then
+        local order, n = U.place({}, rest), 0
+        for _, e in ipairs(order) do
+            local el = entry_el(doc, box, M, e, nil)
+            if el ~= nil then
+                if n % M.slots == 0 then P.pages[#P.pages + 1] = {} end
+                local pg = P.pages[#P.pages]
+                pg[#pg + 1] = el
+                n = n + 1
+            end
+        end
+        print("tfe_ui: " .. #rest .. " more buttons in the " .. menu .. " menu on " .. (#P.pages - 1) .. " more page(s)")
+    end
+    U.pages[menu] = P
+    if #P.pages > 1 then U.page_arrows(doc, P) end
+    U.page_show(menu, 1, false)
+end
+
+-- page p of the menu's column shown (focus: move the focus to its first button)
+function U.page_show(menu, p, focus)
+    local P = U.pages[menu]
+    if P == nil then return end
+    p = math.max(1, math.min(p, #P.pages))
+    P.cur = p
+    for i, pg in ipairs(P.pages) do
+        for _, el in ipairs(pg) do el:SetClass("tfe_offpage", i ~= p) end
+    end
+    U.ends(P.box, P.M)
+    if P.left ~= nil then P.left:SetClass("tfe_end", p == 1) end
+    if P.right ~= nil then P.right:SetClass("tfe_end", p == #P.pages) end
+    if P.num ~= nil then P.num.inner_rml = p .. " / " .. #P.pages end
+    if focus then
+        for _, el in ipairs(P.pages[p]) do
+            if not el:IsClassSet("tfe_hidden") and el.style.display ~= "none" then el:Focus(); break end
+        end
+    end
+end
+
+function U.page_step(menu, dir)
+    local P = U.pages[menu]
+    if P == nil or #P.pages < 2 then return false end
+    local to = P.cur + dir
+    if to < 1 or to > #P.pages then return true end
+    if thief ~= nil and thief.meta_snd_play ~= nil then thief.meta_snd_play("select") end
+    U.page_show(menu, to, true)
+    return true
+end
+
+-- the arrows beside the column, the page number under it, and the keys
+function U.page_arrows(doc, P)
+    local parent = P.box.parent_node
+    if parent == nil then return end
+    local function make(tag, cls, click)
+        local el = parent:AppendChild(doc:CreateElement(tag)) or parent.last_child
+        if el == nil then return nil end
+        el:SetClass("tfe_pg_" .. P.menu, true)
+        if cls ~= nil then el:SetClass(cls, true) end
+        if click ~= nil then el:SetAttribute("onclick", click) end
+        if click ~= nil and gscript ~= nil and gscript.hover_tick ~= nil then gscript.hover_tick(el) end
+        return el
+    end
+    P.left = make("tfe_pagearrow", "left", "tfe_ui.page_step('" .. P.menu .. "', -1)")
+    P.right = make("tfe_pagearrow", "right", "tfe_ui.page_step('" .. P.menu .. "', 1)")
+    P.num = make("tfe_pagenum", nil, nil)
+    local menu = P.menu
+    -- (game run pg1) handled keys stop here: Right also moved the focus to the button on the right (main menu: Campaign);
+    -- Esc on a later page goes back to page 1 (the button it presses, Back / Continue, is on page 1, hidden: it did nothing)
+    doc:AddEventListener("keydown", function(ev)
+        if rmlui == nil or rmlui.key_identifier == nil then return end
+        local K, key = rmlui.key_identifier, ev.parameters["key_identifier"]
+        local bump = U.MENUS[menu] and U.MENUS[menu].bumpers
+        local Pm = U.pages[menu]
+        if Pm == nil or #Pm.pages < 2 then return end
+        if key == K["LEFT"] or (bump and key == K["JOY_LEFTSHOULDER"]) then U.page_step(menu, -1); ev:StopPropagation()
+        elseif key == K["RIGHT"] or (bump and key == K["JOY_RIGHTSHOULDER"]) then U.page_step(menu, 1); ev:StopPropagation()
+        elseif Pm.cur > 1 and key ~= nil and (key == K["ESCAPE"] or (K["JOY_FACE_RIGHT"] ~= nil and key == K["JOY_FACE_RIGHT"])) then
+            U.page_show(menu, 1, true); ev:StopPropagation()
+        end
+    end)
 end
 
 -- the column's top and bottom tiles: classes first / last on the first and last button shown (menus with ends)
@@ -321,7 +407,13 @@ function U.ends(box, M)
     local shown = {}
     for _, el in ipairs(box:GetElementsByTagName(M.tag)) do
         el:SetClass("first", false); el:SetClass("last", false)
-        if not el:IsClassSet("tfe_hidden") and el.style.display ~= "none" then shown[#shown + 1] = el end
+        if not el:IsClassSet("tfe_hidden") and not el:IsClassSet("tfe_offpage") and el.style.display ~= "none" then shown[#shown + 1] = el end
     end
     if #shown > 0 then shown[1]:SetClass("first", true); shown[#shown]:SetClass("last", true) end
+end
+
+-- the page shown again (the menu's own on_show may have set the end tiles on the game's first and last)
+function U.entries_show(menu)
+    local P = U.pages[menu]
+    if P ~= nil then U.page_show(menu, P.cur, false) end
 end
