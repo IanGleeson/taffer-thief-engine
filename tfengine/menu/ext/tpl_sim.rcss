@@ -1,0 +1,47 @@
+/* Taffer's Engine 1.9.0: the pause menu's tabs (ext/tpl_sim.lua), with every pause menu page. Nothing shows until a mod
+   adds a tab: then a tab bar covers the painted Objectives and Map plates, between the two bumper plates. At 16:10 it
+   also covers the plain rail beside them (x 682-1455: the bumper frames end at 679 and start at 1458); at 4:3 only the
+   plates' strip (642-1180: the bumper plates touch it). */
+tfe_tabbar#tfe_pause_tabs {
+    position: absolute;
+    left: 682dp;
+    top: 0dp;
+    width: 773dp;
+}
+
+@media (max-aspect-ratio: 16/11) {
+    tfe_tabbar#tfe_pause_tabs {
+        left: 642dp;
+        width: 538dp;
+    }
+}
+
+/* the game's own two tab buttons give way */
+sim_container.tfe_tabs_on sim_tbutton {
+    display: none;
+}
+
+/* a mod's tab page: the frame it asked for ("frame" in tfengine/tabs.json), as the game's two pages set theirs */
+sim_container.tfe_frame_objectives {
+    decorator: image(menu_fg_pause_objectives_16-10 scale-none);
+}
+
+sim_container.tfe_frame_map {
+    decorator: image(menu_fg_pause_map_16-10 scale-none);
+}
+
+@media (max-aspect-ratio: 16/11) {
+    sim_container.tfe_frame_objectives {
+        decorator: image(menu_fg_pause_objectives_4-3 scale-none);
+    }
+
+    sim_container.tfe_frame_map {
+        decorator: image(menu_fg_pause_map_4-3 scale-none);
+    }
+}
+
+/* ... and none of the Objectives page's or the map's own actions at the bottom (the game's pages hide each other's) */
+body.tfe_tabpage menu_action.not_goals,
+body.tfe_tabpage menu_action.not_map {
+    display: none;
+}

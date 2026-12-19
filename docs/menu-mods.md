@@ -18,7 +18,7 @@ The file runs again each time one of those pages loads, so make it safe to run m
 
 ## 3. Add to a page: menu/ext/<page>.lua
 
-`menu/ext/main.lua` in your kpf runs each time `menu/main.rml` loads, after the page's own scripts. Any page directly under `menu/` works, except templates (`tpl_*.rml`). It also works when another mod or a campaign replaced the page. In it:
+`menu/ext/main.lua` in your kpf runs each time `menu/main.rml` loads, after the page's own scripts. Any page directly under `menu/` works, a mod's own new pages too. For every page built on a template at once, use a template extension (6). It also works when another mod or a campaign replaced the page. In it:
 
 ```lua
 -- menu/ext/main.lua in mymod.kpf
@@ -42,13 +42,14 @@ end)
 The menus' Lua has one function from the engine, `tfe_call(name, ...)`, with text in and text out. Numbers and booleans arrive as text, and you get `nil` when there is no answer.
 
 - `tfe_call("engine.version")`: Taffer's Engine's version, e.g. `"1.3.0"`.
-- `tfe_call("engine.state")`: Lua source returning a table of the engine's version and features (the settings page uses it): `load(tfe_call("engine.state"))()`.
+- `tfe_call("engine.state")`: Lua source returning a table of the engine's version and features (the settings page uses it): `load(tfe_call("engine.state"))()`. Its `feat` table says what is on in this game: `load(tfe_call("engine.state"))().feat.tabs` is true when menu tabs and menu entries work (sections 7 and 8; false when the menu route couldn't be set up after a game update). A page that adds its own way in when they don't can check it.
 - `tfe_call("engine.setting", key)`: one setting's value as text, `nil` when it isn't set. A mod's own are `<mod>.<key>` (1.5.0).
 - `tfe_call("engine.set", key, value)`: changes a mod's setting, `<mod>.<key>` (1.5.0; the engine itself has none since 1.7.0). It returns `"ok"`, or why not.
 - `tfe_call("engine.modsettings")`: Lua source of the settings mods and plugins declare (1.5.0).
 - `tfe_call("shop.rows", list)`: Lua source of one of the shop's lists, `"starting"`, `"cart"` or `"wares"` (1.7.0; [shop.md](shop.md)).
 - `tfe_call("quest.get", name)`: a quest value (the mission's or the campaign's) as text, `nil` when there is none (1.8.0). The menus' Lua has no other way to see what a mod's script has set.
 - `tfe_call("quest.list", prefix)`: every quest value whose name starts with `prefix`, one `name value` per line, the mission's then the campaign's (1.8.0).
+- `tfe_call("tabs.list")`, `tfe_call("entries.list")`: Lua source of every mod's menu tabs and menu entries, in mod-list order (1.9.0; sections 7 and 8; the interface library uses them).
 - `tfe_call("<plugin>.<name>", ...)`: a function a plugin added (docs/plugins.md), e.g. `tfe_call("hello.greet", "Garrett")`.
 
 A mod's settings, and how to put them on the settings page, are in [settings.md](settings.md).
@@ -68,6 +69,95 @@ Quest.Set("tfe_map_order_0", 150, eQuestDataType.kQuestDataMission);   // page 0
 ```
 
 Any page number works. Without the engine's map patch (a game version that moved its code: the Engine tab shows "Map pages in any order" off) only the pages in the game's range can be reordered or hidden. The arrows, the gamepad triggers and the counter ("2 / 3") follow the list, and the map opens on the player's page when it is in the list (else on the first). With none of these values set, the map is the game's own. Without the engine they do nothing, so keep the game's way too when your mod has to work without it (for example lower `map_min_page` to 0 to show a page 0 first). The page itself (`intrface/miss<N>/<language>/PAGE00<n>`) is the mod's to supply, as before.
+
+## 6. Every page of a kind: template extensions (1.9.0)
+
+`menu/ext/tpl_<name>.lua` and `.rcss` in your kpf run on every page built on that template, the same way a page extension runs on one page. The game's templates:
+
+| Template | Pages |
+| --- | --- |
+| `tpl_menu` | the main menu, Extras, the save lists, New Game, credits... (17 pages), and every page of the two below |
+| `tpl_options` | the Options pages (8) |
+| `tpl_sim` | the pause menu's pages (Objectives, Map, and mods' tabs) |
+| `tpl_dialog` | the dialogs (16) |
+| `tpl_gamepad` | the gamepad's page |
+
+- `tfe_ext.on("load" | "show", fn)` as in a page extension. While your handler runs, `tfe_ext.page` is the page it is for (`"sim_goals"`).
+- Order: a page's templates' handlers run first (outermost first: `tpl_menu`, then `tpl_sim`), then the page's own extensions, so a page extension can change what a template extension did. Within each, the mods run from the bottom of the mod list up.
+- Your own template works the same way: `menu/tpl_<name>.rml` in your kpf, with `<template name="<name>">`, built on one of the game's templates (`<body template="menu">`) or on none. Its extensions are `menu/ext/tpl_<name>.lua` and `.rcss` (yours or another mod's), and a page built on it runs the whole chain: `tpl_menu`, then yours, then the page's. The engine finds your template the first time a page names it.
+- A template is read once a session: a mod switched on or off in Extras > Mods adds or takes away its template extensions after the game is restarted. Page extensions change at once.
+- Taffer's Engine's own pause menu tabs and menu entries are template and page extensions of tfengine.kpf.
+
+## 7. Menu tabs (1.9.0)
+
+The pause menu's Objectives and Map tabs and the Options page's Game, Controls, Video and Audio are painted into their frames. A mod adds a tab beside them with `tfengine/tabs.json` in its kpf, and its page:
+
+```json
+{
+  "tabs": [
+    { "menu": "pause", "key": "stats", "label": "Statistics", "page": "mymod_stats.rml", "frame": "objectives",
+      "after": "map", "when": "@self.statsTab" }
+  ]
+}
+```
+
+- `menu`: the menu the tab is for: `"pause"` (the default) or `"options"`.
+- `key`: the tab's name (letters, digits, `_ - .`).
+- `label`: the plate's text; a localization token (`$stats:missionStats`) works.
+- `page`: your page, one of your kpf's `menu/` files, built on that menu's template. For the pause menu: `<link type="text/template" href="tpl_sim.rml" />` in its head and `<body template="sim">`; its contents go in the frame's panel (414-1706 x 120-990dp at 16:10). For Options: `href="tpl_options.rml"` and `<body template="options">`; its contents go in the window's panel (`<options_content>`, 1218 x 801dp, scrolling), and the game's option rows (`options_header`, `options_link`, the sliders and switches of `rcss/options.rcss`) are yours to use. Name it after your mod: two mods can't have the same page.
+- `frame`: pause menu only: `"objectives"` or `"map"`, the frame your page shows (default objectives).
+- `after`: the tab yours follows: pause `goals` (Objectives) or `map`; Options `game`, `controls`, `video` or `audio`; or another mod's `<mod>.<key>`. Without it, at the end. Tabs after the same one keep the mod list's order.
+- `when`: `"@self.<key>"` shows the tab while that setting of your mod is on; `"@self.<key>=<value>"` while it has that value. Without it, always.
+
+With a mod's tab to show, the painted plates are covered by a tab bar (the interface library's, [ui.md](ui.md)): the game's tabs first, then the mods', as plates cut from the game's own frame art. With more than fit, an arrow plate at each end scrolls the row. A click opens a tab's page; PgUp / PgDn and the gamepad's bumpers step through every tab. With no mod's tab to show, the menu is the game's own.
+
+- Pause menu: at 16:10 the bar also covers the plain rail beside the bumper plates; up to 6 plates fit, at 4:3 up to 4. On your page, the Objectives page's and the map's own actions at the bottom are hidden.
+- Options: up to 6 plates fit on the strip. Your page counts as one of Options' own pages: a tab picked on it, or on a page you open from it, comes back to the top of Options as the game's tabs do, and Back saves the game's settings as it does from theirs. The game's Revert (Backspace, the gamepad's Y) isn't on your page: it reverts the game tab shown last. Save your own settings as they change (`tfe_call("engine.set", key, value)` for declared ones).
+
+Your page fills itself in from a page extension (`menu/ext/mymod_stats.lua`, `tfe_ext.on("show", fn)`): the template's own `onshow` wins over a page's.
+
+A plugin lists tabs too, with `api->MenuDeclare` ([plugins.md](plugins.md)); its pages come from a mod, its own kpf or any enabled one.
+
+## 8. Menu entries (1.9.0)
+
+`tfengine/menu_entries.json` adds buttons to the game's menus, as the game's own buttons of that menu (they look, sound and move with keyboard and gamepad like the rest):
+
+```json
+{
+  "entries": [
+    { "menu": "main", "key": "coop", "label": "Co-op", "page": "coop.rml", "after": "loadGame" },
+    { "menu": "pause", "key": "notes", "label": "Notes", "lua": "mymod.notes()", "when": "@self.notes" },
+    { "menu": "main", "hide": "intro" }
+  ]
+}
+```
+
+- `menu`: `main` (the main menu), `extras` (Extras) or `pause` (the pause menu's left column).
+- One action: `page` (opened on top, `kex.push_menu`), `dialog` (`kex.open_dialog`) or `lua` (run as the button's `onclick`: a call into your mod's own menu Lua).
+- Or `hide`: one of the game's buttons of that menu taken away (names below). It needs no `key` or `label`, takes a `when`, and leaves room for one more entry.
+- `after`: the button yours follows. The game's buttons: main `continue`, `newGame`, `loadGame`, `options`, `intro`, `extras`, `quit`; extras `vault`, `mods`, `achievements`, `credits`, `back`; pause `continue`, `saveGame`, `loadGame`, `options`, `restart`, `endGame`. Or another mod's `<mod>.<key>`. Without it, before the menu's last button.
+- `when`: as for tabs.
+- Room: 3 more buttons on the main menu, 4 in Extras, 1 in the pause menu's column (its six fill it), and one more for each game button hidden. Past that, entries are left out (a line in the log names them).
+
+Taffer's Engine's own "Taffer's Engine" link in Extras and Taffer's Co-op's "Co-op" button are menu entries. A plugin adds entries with `api->MenuDeclare` ([plugins.md](plugins.md)).
+
+## 9. Your own text in every language (1.9.0)
+
+The game's text is in `localization/loc_<language>.txt` (base.kpf): `[rmlui/<section>]` headings and `$key = "text"` lines, used in pages as `$<section>:<key>`. It only reads its own folder, so a mod's text comes in through the engine: put a file per language in your kpf's `localization/` folder, with only your sections, and the engine adds it to that language.
+
+```
+[!meta]
+id = "en"
+
+[rmlui/mymod]
+$statsTab = "Stats"
+$notes = "Notes"
+```
+
+- File names: `localization/english.txt`, `french.txt`, `german.txt`, `italian.txt`, `spanish.txt`, `portuguese.txt`, `japanese.txt`, `chinese_hans.txt`, `chinese_hant.txt` (each mod's files are its own: the same names in two mods don't meet).
+- `id`: the language, as the game's own files have it: `en`, `fr`, `de`, `it`, `es`, `pt`, `ja`, `zh-Hans`, `zh-Hant`. A language you leave out shows the `$` token as it is.
+- Use your mod's name for your sections (`[rmlui/mymod]`), so two mods' keys never meet. Then `$mymod:statsTab` works in your pages, a tab's or entry's `label`, and anywhere else the game's own tokens do.
+- The engine adds the files when the menus first open and again whenever the game reads its languages again (a language changed in Options). A file the game can't read is named in the engine's log.
 
 ## Checking it
 

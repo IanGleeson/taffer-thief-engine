@@ -14,7 +14,7 @@
 // v46 (16 December 2026): split out of dxgi_proxy.c, the code moved as it was.
 
 // v52: which features went in (the settings page's Engine tab lists them)
-enum { FEAT_PICTURES = 1, FEAT_OVERLAY = 2, FEAT_ICONS = 4, FEAT_LISTS = 8, FEAT_MENU = 16, FEAT_LUA = 32, FEAT_EXT = 64, FEAT_LUA_ADDRS = 128, FEAT_OVL_ITEMS = 256, FEAT_OVL_FRAME = 512, FEAT_OVL_BITMAPS = 1024, FEAT_OVL_KEEP = 2048, FEAT_DDS32 = 4096, FEAT_OVL_MENU = 8192, FEAT_OVL_HANDLERS = 16384, FEAT_OVL_ALPHA = 32768, FEAT_MAP_PAGES = 65536, FEAT_SQUIRREL = 131072, FEAT_KEYS = 262144, FEAT_KEYS_ADDRS = 524288 };   // v73: FEAT_KEYS   // v72: FEAT_SQUIRREL   // v70: FEAT_MAP_PAGES   // v69: FEAT_OVL_ALPHA   // v68: FEAT_OVL_HANDLERS   // v66: FEAT_OVL_MENU   // v65: FEAT_DDS32   // v64: FEAT_OVL_KEEP   // v62: FEAT_OVL_BITMAPS   // v61: FEAT_OVL_FRAME   // v60: FEAT_OVL_ITEMS   // v56: FEAT_LUA (was the Kex command)
+enum { FEAT_PICTURES = 1, FEAT_OVERLAY = 2, FEAT_ICONS = 4, FEAT_LISTS = 8, FEAT_MENU = 16, FEAT_LUA = 32, FEAT_EXT = 64, FEAT_LUA_ADDRS = 128, FEAT_OVL_ITEMS = 256, FEAT_OVL_FRAME = 512, FEAT_OVL_BITMAPS = 1024, FEAT_OVL_KEEP = 2048, FEAT_DDS32 = 4096, FEAT_OVL_MENU = 8192, FEAT_OVL_HANDLERS = 16384, FEAT_OVL_ALPHA = 32768, FEAT_MAP_PAGES = 65536, FEAT_SQUIRREL = 131072, FEAT_KEYS = 262144, FEAT_KEYS_ADDRS = 524288, FEAT_TABS = 1048576, FEAT_LANG = 2097152 };   // v74: FEAT_TABS, FEAT_LANG   // v73: FEAT_KEYS   // v72: FEAT_SQUIRREL   // v70: FEAT_MAP_PAGES   // v69: FEAT_OVL_ALPHA   // v68: FEAT_OVL_HANDLERS   // v66: FEAT_OVL_MENU   // v65: FEAT_DDS32   // v64: FEAT_OVL_KEEP   // v62: FEAT_OVL_BITMAPS   // v61: FEAT_OVL_FRAME   // v60: FEAT_OVL_ITEMS   // v56: FEAT_LUA (was the Kex command)
 static volatile long g_tfeFeat;
 static volatile DWORD g_menuTid;   // v72 (review): the menus' thread (EmOpenWrap's first file), compared with the scripts' (Squirrel bridge)
 
@@ -1837,6 +1837,7 @@ static const char EM_HELPER[] =
     "-- page's own scripts; tfe_ext.on(\"load\" or \"show\", fn) in it adds fn(document) after the page's own onload / onshow.\n"
     "-- The mods run from the bottom of the mod list up: the one listed first runs last, so its changes win, as its files do.\n"
     "tfe_ext = tfe_ext or { handlers = {} }\n"
+    "tfe_ext.tpls = tfe_ext.tpls or {}   -- v74: page -> its templates, outermost first (template extensions)\n"
     "function tfe_ext.begin(mod, page)\n"
     "    tfe_ext.cur_mod, tfe_ext.cur_page = mod, page\n"
     "    for _, ev in ipairs({ \"load\", \"show\" }) do\n"
@@ -1852,6 +1853,11 @@ static const char EM_HELPER[] =
     "    tfe_ext.handlers[page .. \":load\"], tfe_ext.handlers[page .. \":show\"] = nil, nil\n"
     "    tfe_ext.cur_mod, tfe_ext.cur_page = nil, nil\n"
     "    tfe_ext.loading = page\n"
+    "end\n"
+    "-- v74: a template's handlers come again from its extension files (a template's scripts run with each page built on it)\n"
+    "function tfe_ext.reset_tpl(tpl)\n"
+    "    tfe_ext.handlers[tpl .. \":load\"], tfe_ext.handlers[tpl .. \":show\"] = nil, nil\n"
+    "    tfe_ext.cur_mod, tfe_ext.cur_page = nil, nil\n"
     "end\n"
     "function tfe_ext.on(event, fn)\n"
     "    local page, mod = tfe_ext.cur_page, tfe_ext.cur_mod\n"
@@ -1872,14 +1878,21 @@ static const char EM_HELPER[] =
     "    end\n"
     "    if page ~= nil then tfe_ext.fire(page, event, document) end\n"
     "end\n"
-    "function tfe_ext.fire(page, event, document)\n"
-    "    if event == \"load\" then tfe_ext.loading = nil end\n"
-    "    local list = tfe_ext.handlers[page .. \":\" .. event]\n"
+    "local function tfe_ext_run(key, event, document)\n"
+    "    local list = tfe_ext.handlers[key .. \":\" .. event]\n"
     "    if list == nil then return end\n"
     "    for _, h in ipairs(list) do\n"
     "        local ok, err = pcall(h.fn, document)\n"
-    "        if not ok then print(\"tfe_ext: \" .. tostring(h.mod) .. \" (\" .. page .. \", \" .. event .. \"): \" .. tostring(err)) end\n"
+    "        if not ok then print(\"tfe_ext: \" .. tostring(h.mod) .. \" (\" .. key .. \", \" .. event .. \"): \" .. tostring(err)) end\n"
     "    end\n"
+    "end\n"
+    "-- the page's templates' handlers (v74, outermost first), then its own; tfe_ext.page: the page they're for\n"
+    "function tfe_ext.fire(page, event, document)\n"
+    "    if event == \"load\" then tfe_ext.loading = nil end\n"
+    "    tfe_ext.page = page\n"
+    "    local chain = tfe_ext.tpls[page]\n"
+    "    if chain ~= nil then for _, t in ipairs(chain) do tfe_ext_run(t, event, document) end end\n"
+    "    tfe_ext_run(page, event, document)\n"
     "end\n";
 
 // a Lua long string holding text, at the lowest level text doesn't close (a newline after the opening bracket is skipped
@@ -1999,7 +2012,7 @@ static int EmBodyAttrs(const char *body, const char *end, const char *at[2], con
     *tagStopOut = tagStop;
     return 1;
 }
-static int EmInject(EmBuf *b, const char *src, size_t n, const char *key, const int *mods, int k, const int *css, int kc)
+static int EmInject(EmBuf *b, const char *src, size_t n, const char *key, const int *mods, int k, const int *css, int kc, const char *chain)
 {
     static const char *const EV[2] = { "onload", "onshow" }, *const EVN[2] = { "load", "show" };
     const char *end = src + n, *head = EmFindCi(src, end, "</head>");
@@ -2010,6 +2023,9 @@ static int EmInject(EmBuf *b, const char *src, size_t n, const char *key, const 
     char line[300];
     EmPut(b, src, (size_t)(head - src));
     _snprintf_s(line, sizeof line, _TRUNCATE, "<script src=\"tfe_ext/_tfe/%s.lua\"></script>\n", key);   // the helper, this page's handlers cleared
+    EmPuts(b, line);
+    // v74: the templates it's built on, for their extensions' handlers ("" none)
+    _snprintf_s(line, sizeof line, _TRUNCATE, "<script>tfe_ext.tpls[\"%s\"] = { %s }</script>\n", key, chain ? chain : "");
     EmPuts(b, line);
     for (int i = 0; i < k; i++) {
         _snprintf_s(line, sizeof line, _TRUNCATE, "<script src=\"tfe_ext/%s/%s.lua\"></script>\n", g_emMod[mods[i]], key);
@@ -2042,13 +2058,10 @@ static int EmInject(EmBuf *b, const char *src, size_t n, const char *key, const 
     EmPut(b, tagStop, (size_t)(end - tagStop));
     return !b->bad;
 }
-static uintptr_t EmExtended(void *self, uintptr_t h, const char *key, const int *mods, int k, const int *css, int kc)   // h's page with the extensions
+static uintptr_t EmExtendedText(char *t, size_t n, const char *key, const int *mods, int k, const int *css, int kc, const char *chain)   // takes t
 {
-    size_t n = 0;
-    char *t = EmSlurp(self, h, &n);
-    if (!t) { Log("ERROR menu files: %s.rml couldn't be read for its extensions", key); return 0; }
     EmBuf b = { 0 };
-    if (!EmInject(&b, t, n, key, mods, k, css, kc)) {
+    if (!EmInject(&b, t, n, key, mods, k, css, kc, chain)) {
         free(b.p);
         Log("ERROR menu files: %s.rml hasn't the expected </head> and <body> - served without its extensions", key);
         return EmServe(t, n);
@@ -2056,10 +2069,152 @@ static uintptr_t EmExtended(void *self, uintptr_t h, const char *key, const int 
     free(t);
     return EmServeBuf(&b);
 }
+static uintptr_t EmExtended(void *self, uintptr_t h, const char *key, const int *mods, int k, const int *css, int kc)   // h's page with the extensions
+{
+    size_t n = 0;
+    char *t = EmSlurp(self, h, &n);
+    if (!t) { Log("ERROR menu files: %s.rml couldn't be read for its extensions", key); return 0; }
+    return EmExtendedText(t, n, key, mods, k, css, kc, NULL);
+}
 // v71 (1.8.0): a template's own body onload / onshow wins over a page's (a page using template="sim" never ran the onshow the
 // engine adds to its body: the pause menu's pages and Options' lost the extensions' "show", Options' their "load" too).
 // A template served here gets tfe_ext.fire_tpl(event, document) appended to each handler it has, for whichever page it is
 // building; a template without one gets none (one added would win over the pages' own).
+// --- v74 (1.9.0): template extensions ---------------------------------------------------------------------------------------
+// A mod's menu/ext/tpl_<name>.lua / .rcss runs on every page built on that template (docs/menu-mods.md, "Template
+// extensions"). The game's templates: tpl_menu (main-style pages), tpl_dialog, tpl_gamepad, and tpl_options and tpl_sim,
+// themselves built on tpl_menu. A mod's own template (its menu/tpl_<name>.rml, <template name="<name>">, built on another
+// template or on none) is found the first time a page or the menus name it: its file says what it is built on. A
+// template's extensions go into its <head> as it is served (its head's scripts run with each page built on it); each page
+// is served with its template chain (tfe_ext.tpls[page], outermost first), and tfe_ext.fire runs the chain's handlers
+// before the page's own, whichever body handler (the template's or the page's) calls it. tfengine.kpf's interface library
+// (menu/rcss/tfe_art.rcss: the game's art by name; menu/rcss/tfe_ui.rcss and menu/lua/tfe_ui.lua: the widgets;
+// docs/ui.md) is linked into every template.
+static const struct { const char *name, *parent; } TPL_GAME[] = {
+    { "tpl_menu", NULL }, { "tpl_dialog", NULL }, { "tpl_gamepad", NULL }, { "tpl_options", "tpl_menu" }, { "tpl_sim", "tpl_menu" } };
+#define TPL_GAME_N 5
+#define TPL_MAX 32
+// known: 1 the game's, 2 a mod's; 0 a name looked up that no mod has (remembered until the mod list changes)
+typedef struct { char name[48]; int parent, known, luaN, cssN; int lua[EM_MODS], css[EM_MODS]; } TplRow;
+static TplRow g_tpl[TPL_MAX];
+static int g_tplN, g_tplGen = -3, g_tplUi;   // g_tplUi: tfengine.kpf has the interface library
+static void TplProbe(void *self, TplRow *r)   // which mods extend it, from the bottom of the list up (as page extensions)
+{
+    char lr[80], cr[80];
+    _snprintf_s(lr, sizeof lr, _TRUNCATE, "menu/ext/%s.lua", r->name);
+    _snprintf_s(cr, sizeof cr, _TRUNCATE, "menu/ext/%s.rcss", r->name);
+    r->luaN = r->cssN = 0;
+    for (int m = g_emMods - 1; m >= 0; m--) {
+        uintptr_t h = EmModOpen(self, m, lr);
+        if (h) { EmCloseWrap(self, (void *)h); r->lua[r->luaN++] = m; }
+        h = EmModOpen(self, m, cr);
+        if (h) { EmCloseWrap(self, (void *)h); r->css[r->cssN++] = m; }
+    }
+}
+static void TplExtLoad(void *self)   // game thread: which mods extend the game's templates (again when the mod list changes)
+{
+    EmModsRefresh();
+    if ((int)g_emGen == g_tplGen) return;
+    g_tplGen = (int)g_emGen; g_tplUi = 0;
+    char who[600] = "";
+    g_tplN = TPL_GAME_N;   // the mods' own are found again as they are named
+    for (int t = 0; t < TPL_GAME_N; t++) {
+        TplRow *r = &g_tpl[t];
+        strcpy_s(r->name, sizeof r->name, TPL_GAME[t].name);
+        r->known = 1; r->parent = -1;
+        for (int p = 0; p < TPL_GAME_N && TPL_GAME[t].parent; p++) if (!strcmp(TPL_GAME[p].name, TPL_GAME[t].parent)) r->parent = p;
+        TplProbe(self, r);
+        if (r->luaN || r->cssN) {
+            char one[120];
+            _snprintf_s(one, sizeof one, _TRUNCATE, "%s%s (%d scripts, %d stylesheets)", who[0] ? ", " : "", r->name, r->luaN, r->cssN);
+            strncat_s(who, sizeof who, one, _TRUNCATE);
+        }
+    }
+    for (int m = 0; m < g_emMods; m++) if (!_stricmp(g_emMod[m], "tfengine")) {
+        uintptr_t h = EmModOpen(self, m, "menu/lua/tfe_ui.lua");
+        if (h) { EmCloseWrap(self, (void *)h); g_tplUi = 1; }
+    }
+    Log("menu files: template extensions: %s; the interface library %s", who[0] ? who : "none", g_tplUi ? "on" : "off (tfengine.kpf hasn't it)");
+}
+// the template name a page or template file names in its <body ... template="x"> ("tpl_x"); 0: none
+static int TplNameOf(const char *t, size_t n, char *out, size_t on)
+{
+    const char *end = t + n, *head = EmFindCi(t, end, "</head>");
+    const char *body = EmFindCi(head ? head : t, end, "<body");
+    if (!body) return 0;
+    const char *stop = body + 5;
+    while (stop < end && *stop != '>') stop++;
+    for (const char *a = body + 5; a + 8 < stop; a++) {
+        if (!EmIsWs(a[-1]) || _strnicmp(a, "template", 8) != 0) continue;
+        const char *q = a + 8;
+        while (q < stop && EmIsWs(*q)) q++;
+        if (q >= stop || *q != '=') continue;
+        q++;
+        while (q < stop && EmIsWs(*q)) q++;
+        if (q >= stop || (*q != '"' && *q != '\'')) return 0;
+        char qc = *q++;
+        const char *v = q;
+        while (q < stop && *q != qc) q++;
+        size_t vl = (size_t)(q - v);
+        if (vl == 0 || vl + 5 >= on) return 0;
+        _snprintf_s(out, on, _TRUNCATE, "tpl_%.*s", (int)vl, v);
+        return 1;
+    }
+    return 0;
+}
+// a template's row by name (the game's, or a mod's own: looked up in the mods the first time); -1: none
+static int TplFind(void *self, const char *name, size_t len, int depth)
+{
+    for (int i = 0; i < g_tplN; i++)
+        if (strlen(g_tpl[i].name) == len && _strnicmp(g_tpl[i].name, name, len) == 0) return g_tpl[i].known ? i : -1;
+    if (!self || depth > 3 || g_tplN >= TPL_MAX || len + 1 > sizeof g_tpl[0].name) return -1;
+    char nm[48];
+    memcpy(nm, name, len); nm[len] = 0;
+    if (!EmNameOk(nm)) return -1;
+    int i = g_tplN++;
+    TplRow *r = &g_tpl[i];
+    memset(r, 0, sizeof *r);
+    strcpy_s(r->name, sizeof r->name, nm);
+    r->parent = -1;
+    char rel[80];
+    _snprintf_s(rel, sizeof rel, _TRUNCATE, "menu/%s.rml", nm);
+    uintptr_t h = 0; int from = -1;
+    for (int m = 0; m < g_emMods && !h; m++) if ((h = EmModOpen(self, m, rel)) != 0) from = m;   // as the menus read it
+    size_t n = 0; char *t = h ? EmSlurp(self, h, &n) : NULL;
+    if (!t) return -1;   // no mod's: remembered as none
+    r->known = 2;   // (before its parent is looked up: a template naming itself is built on none)
+    char pn[48];
+    if (TplNameOf(t, n, pn, sizeof pn)) r->parent = TplFind(self, pn, strlen(pn), depth + 1);
+    free(t);
+    for (int k = r->parent, steps = 0; k >= 0 && steps < 6; k = g_tpl[k].parent, steps++)   // built on itself, round about: on none
+        if (k == i) { Log("ERROR menu files: %s's template %s is built on itself - taken as built on none", g_emMod[from], nm); r->parent = -1; break; }
+    TplProbe(self, r);
+    Log("menu files: %s's template %s%s%s (%d extension scripts, %d stylesheets)", g_emMod[from], nm, r->parent >= 0 ? ", built on " : "",
+        r->parent >= 0 ? g_tpl[r->parent].name : "", r->luaN, r->cssN);
+    return i;
+}
+// a template's chain as Lua strings, outermost first ("\"tpl_menu\", \"tpl_sim\""); *has: one of them has extensions
+static void TplChainText(int t, char *out, size_t on, int *has)
+{
+    int ch[5], n = 0;
+    *has = 0;
+    for (int i = t; i >= 0 && n < 5; i = g_tpl[i].parent) {
+        ch[n++] = i;
+        if (g_tpl[i].luaN || g_tpl[i].cssN) *has = 1;
+    }
+    out[0] = 0;
+    for (int i = n - 1; i >= 0; i--) {
+        char one[60];
+        _snprintf_s(one, sizeof one, _TRUNCATE, "%s\"%s\"", i == n - 1 ? "" : ", ", g_tpl[ch[i]].name);
+        strncat_s(out, on, one, _TRUNCATE);
+    }
+}
+// the template a page names in its <body ... template="x"> (-1: none, or one neither the game nor a mod has)
+static int TplOfPage(void *self, const char *t, size_t n)
+{
+    char nm[48];
+    return TplNameOf(t, n, nm, sizeof nm) ? TplFind(self, nm, strlen(nm), 0) : -1;
+}
 static uintptr_t EmTemplate(void *self, uintptr_t h, const char *rel)
 {
     size_t n = 0;
@@ -2069,8 +2224,13 @@ static uintptr_t EmTemplate(void *self, uintptr_t h, const char *rel)
     const char *end = t + n, *head = EmFindCi(t, end, "</head>");
     const char *body = head ? EmFindCi(head, end, "<body") : NULL;
     const char *at[2], *valEnd[2], *tagStop = NULL; char quote[2];
-    if (!body || body + 5 >= end || (!EmIsWs(body[5]) && body[5] != '>' && body[5] != '/') || !EmBodyAttrs(body, end, at, valEnd, quote, &tagStop)
-        || (!at[0] && !at[1]))
+    int ok = body && body + 5 < end && (EmIsWs(body[5]) || body[5] == '>' || body[5] == '/') && EmBodyAttrs(body, end, at, valEnd, quote, &tagStop);
+    // v74: a game template gets the interface library and the mods' template extensions, after its own head
+    TplExtLoad(self);
+    int ti = head ? TplFind(self, rel + 5, strlen(rel + 5) - 4, 0) : -1;   // rel: "menu/tpl_<name>.rml" (a mod's own too)
+    int extra = ti >= 0 && (g_tplUi || g_tpl[ti].luaN || g_tpl[ti].cssN);
+    if (!ok) at[0] = at[1] = NULL;
+    if (!extra && (!at[0] && !at[1]))
         return EmServe(t, n);   // nothing of ours to add: as it is
     EmBuf b = { 0 };
     int order[2], no = 0;
@@ -2079,6 +2239,26 @@ static uintptr_t EmTemplate(void *self, uintptr_t h, const char *rel)
     if (no == 2 && valEnd[1] < valEnd[0]) { order[0] = 1; order[1] = 0; }
     const char *pos = t;
     char line[160];
+    if (extra) {
+        EmPut(&b, t, (size_t)(head - t));
+        if (g_tplUi) EmPuts(&b, "<link type=\"text/rcss\" href=\"rcss/tfe_art.rcss\" />\n<link type=\"text/rcss\" href=\"rcss/tfe_ui.rcss\" />\n<script src=\"lua/tfe_ui.lua\"></script>\n");
+        const TplRow *tr = &g_tpl[ti];
+        const char *tn = tr->name;
+        if (tr->luaN || tr->cssN) {
+            _snprintf_s(line, sizeof line, _TRUNCATE, "<script src=\"tfe_ext/_tfe/%s.lua\"></script>\n", tn);   // the helper, the template's handlers cleared
+            EmPuts(&b, line);
+        }
+        for (int i = 0; i < tr->luaN; i++) {
+            _snprintf_s(line, sizeof line, _TRUNCATE, "<script src=\"tfe_ext/%s/%s.lua\"></script>\n", g_emMod[tr->lua[i]], tn);
+            EmPuts(&b, line);
+        }
+        for (int i = 0; i < tr->cssN; i++) {
+            _snprintf_s(line, sizeof line, _TRUNCATE, "<link type=\"text/rcss\" href=\"tfe_ext/%s/%s.rcss\" />\n", g_emMod[tr->css[i]], tn);
+            EmPuts(&b, line);
+        }
+        pos = head;
+        if (g_emLogged < 60) { g_emLogged++; Log("menu files: %s with%s %d template extension scripts and %d stylesheets", rel, g_tplUi ? " the interface library," : "", tr->luaN, tr->cssN); }
+    }
     for (int i = 0; i < no; i++) {
         int e = order[i];
         char inner = quote[e] == '"' ? '\'' : '"';
@@ -2133,7 +2313,7 @@ static uintptr_t EmExtFile(void *self, const char *rest)
     char line[300];
     if ((size_t)(sl - rest) == 4 && _strnicmp(rest, "_tfe", 4) == 0) {
         EmPuts(&b, EM_HELPER);
-        _snprintf_s(line, sizeof line, _TRUNCATE, "tfe_ext.reset(\"%s\")\n", key);
+        _snprintf_s(line, sizeof line, _TRUNCATE, _strnicmp(key, "tpl_", 4) == 0 ? "tfe_ext.reset_tpl(\"%s\")\n" : "tfe_ext.reset(\"%s\")\n", key);   // v74
         EmPuts(&b, line);
         return EmServeBuf(&b);
     }
@@ -2382,6 +2562,7 @@ static int EmExtSeen(const char *key, int add)
     return 0;
 }
 static void ActStart(void);                         // v73: keys for mods' actions (below)
+static void LangStart(void);                        // v74: the mods' localization files (below)
 static uintptr_t ActRows(void *self, uintptr_t h);
 static uintptr_t EmOpenWrap(void *self, const void *str)   // game thread (RmlUi)
 {
@@ -2397,6 +2578,8 @@ static uintptr_t EmOpenWrap(void *self, const void *str)   // game thread (RmlUi
         if (n < 6 || n > 200 || _strnicmp(p, "menu", 4) != 0 || (p[4] != '/' && p[4] != '\\')) p = NULL;
     } __except (EXCEPTION_EXECUTE_HANDLER) { p = NULL; }
     g_emSelf = self;   // v57: the mods' shop.json are read through it
+    static int langStarted;
+    if (!langStarted) { langStarted = 1; LangStart(); }   // v74: the mods' localization files (needs g_emSelf)
     if (!p) return g_emNext(self, str);
     char rel[208];
     memcpy(rel, p, n); rel[n] = 0;
@@ -2440,6 +2623,24 @@ static uintptr_t EmOpenWrap(void *self, const void *str)   // game thread (RmlUi
     if (h && g_emCloseNext && _strnicmp(rel, "menu/tpl_", 9) == 0 && !strchr(rel + 5, '/') && _stricmp(rel + strlen(rel) - 4, ".rml") == 0) {   // v71
         uintptr_t th = EmTemplate(self, h, rel);
         h = th ? th : (from >= 0 ? EmModOpen(self, from, rel) : g_emNext(self, str));
+    }
+    // v74: a page built on a template with extensions is always served with its template chain (and its own extensions);
+    // every page is read for the template it names (a mod's own template is found that way, before it is served)
+    if (h && isPage && g_emCloseNext) {
+        TplExtLoad(self);
+        {
+            size_t tn = 0;
+            char *tt = EmSlurp(self, h, &tn);   // h is used up
+            if (!tt) return from >= 0 ? EmModOpen(self, from, rel) : g_emNext(self, str);   // (couldn't read it: as it is)
+            int ti = TplOfPage(self, tt, tn), has = 0;
+            char chain[320] = "";
+            if (ti >= 0) TplChainText(ti, chain, sizeof chain, &has);
+            int seen = EmExtSeen(key, k || kc || has);
+            if (!(k || kc || has || seen)) return EmServe(tt, tn);
+            if ((k || kc) && g_emLogged < 60) { g_emLogged++; Log("menu files: %s with its page extensions (%d scripts, %d stylesheets) on template chain %s", rel, k, kc, chain[0] ? chain : "none"); }
+            uintptr_t eh = EmExtendedText(tt, tn, key, ext, k, css, kc, has ? chain : "");
+            return eh ? eh : (from >= 0 ? EmModOpen(self, from, rel) : g_emNext(self, str));
+        }
     }
     // v71 (review): a page that had extensions earlier this session, served without any now (their mods switched off), still
     // gets the helper: its handlers are reset, and a template's call (tfe_ext.fire_tpl) doesn't run the old ones
@@ -2511,12 +2712,12 @@ static int SettingsStateText(char *body, size_t bn)
     int n = _snprintf_s(body, bn, _TRUNCATE,
         "return { version = \"%s\", file = %s, chain = %s,\n"
         "  unsaved = %s, plugins = { %s },\n"
-        "  feat = { pictures = %s, overlay = %s, icons = %s, lists = %s, menu = %s, lua = %s, ext = %s, items = %s, frame = %s, bitmaps = %s, keep = %s, dds = %s, menukeep = %s, handlers = %s, alpha = %s, mappages = %s, scripts = %s, keys = %s } }\n",
+        "  feat = { pictures = %s, overlay = %s, icons = %s, lists = %s, menu = %s, lua = %s, ext = %s, items = %s, frame = %s, bitmaps = %s, keep = %s, dds = %s, menukeep = %s, handlers = %s, alpha = %s, mappages = %s, scripts = %s, keys = %s, tabs = %s, lang = %s } }\n",
         TFE_VERSION, fileQ, chainQ,
         g_tsUnsaved ? "true" : "false", plug,
         (f & FEAT_PICTURES) ? "true" : "false", (f & FEAT_OVERLAY) ? "true" : "false", (f & FEAT_ICONS) ? "true" : "false",
         (f & FEAT_LISTS) ? "true" : "false", (f & FEAT_MENU) ? "true" : "false", (f & FEAT_LUA) ? "true" : "false",
-        (f & FEAT_EXT) ? "true" : "false", (f & FEAT_OVL_ITEMS) ? "true" : "false", (f & FEAT_OVL_FRAME) ? "true" : "false", (f & FEAT_OVL_BITMAPS) ? "true" : "false", (f & FEAT_OVL_KEEP) ? "true" : "false", (f & FEAT_DDS32) ? "true" : "false", (f & FEAT_OVL_MENU) ? "true" : "false", (f & FEAT_OVL_HANDLERS) ? "true" : "false", (f & FEAT_OVL_ALPHA) ? "true" : "false", (f & FEAT_MAP_PAGES) ? "true" : "false", (f & FEAT_SQUIRREL) ? "true" : "false", (f & FEAT_KEYS) ? "true" : "false");
+        (f & FEAT_EXT) ? "true" : "false", (f & FEAT_OVL_ITEMS) ? "true" : "false", (f & FEAT_OVL_FRAME) ? "true" : "false", (f & FEAT_OVL_BITMAPS) ? "true" : "false", (f & FEAT_OVL_KEEP) ? "true" : "false", (f & FEAT_DDS32) ? "true" : "false", (f & FEAT_OVL_MENU) ? "true" : "false", (f & FEAT_OVL_HANDLERS) ? "true" : "false", (f & FEAT_OVL_ALPHA) ? "true" : "false", (f & FEAT_MAP_PAGES) ? "true" : "false", (f & FEAT_SQUIRREL) ? "true" : "false", (f & FEAT_KEYS) ? "true" : "false", (f & FEAT_TABS) ? "true" : "false", (f & FEAT_LANG) ? "true" : "false");
     return n > 0;
 }
 // --- Settings the mods and plugins declare (v59): the settings page's Mods tab ---------------------------------------------
@@ -3375,6 +3576,337 @@ static int ShopRowsText(const char *which, char *out, size_t on)
     return !o.over;
 }
 // the engine's and plugins' answers (no Lua here: a fault is caught without touching Lua's own error handling)
+// --- Menu tabs and menu entries (v74, Taffer's Engine 1.9.0) --------------------------------------------------------------
+// The pause menu's two tabs (Objectives, Map) and the Options page's four are painted into their frame art, so a mod
+// couldn't add one without repainting every page's picture; the game's menus' buttons are written into their pages. Now
+// mods list them (docs/menu-mods.md, "Menu tabs" and "Menu entries"):
+//   tfengine/tabs.json:
+//   { "tabs": [ { "menu": "pause", "key": "stats", "label": "Statistics", "page": "mymod_stats.rml", "frame": "objectives",
+//                 "after": "map", "when": "@self.statsTab" } ] }
+//   tfengine/menu_entries.json:
+//   { "entries": [ { "menu": "main", "key": "coop", "label": "Co-op", "page": "coop.rml", "after": "loadGame" },
+//                  { "menu": "pause", "key": "notes", "label": "Notes", "lua": "mymod_notes()", "when": "@self.notes" },
+//                  { "menu": "main", "hide": "intro" } ] }
+// and a plugin declares the same lists in one text, api->MenuDeclare (interface 4): { "tabs": [ ... ], "entries": [ ... ] }.
+// - A tab's "menu" is "pause" (pages on tpl_sim.rml) or "options" (pages on tpl_options.rml); one for a menu this engine
+//   doesn't know is kept and ignored. Its page has to be one of the mod's menu/ files (a plugin's: its own mod's, or any
+//   enabled mod's), built on that menu's template.
+// - An entry's "menu" is "main", "extras" or "pause". One action each: "page" (pushed), "dialog" (opened), "lua" (run as
+//   the button's onclick), or "hide" (one of the game's buttons of that menu taken away, by its name).
+// - The engine reads every enabled mod's files through the menu route (again when the mod list changes or a plugin
+//   declares). tfe_call("tabs.list") and tfe_call("entries.list") give them as Lua source in mod-list order, the plugins'
+//   after; the order ("after") and "when" are worked out by the menus' Lua (lua/tfe_ui.lua), which reads the settings.
+//   The owner of a row is the mod's kpf name (or Workshop id), or the plugin's name: "when" reads that owner's settings.
+// - tfengine.kpf's template extensions (ext/tpl_sim.lua, ext/tpl_options.lua) cover the painted plates with a tab bar cut
+//   from the game's own frame art when a mod's tab is to show, and its page extensions (ext/main.lua, ext/main_extras.lua)
+//   and tpl_sim put the entries in as the game's own buttons.
+#define TAB_MAX 24
+typedef struct { char menu[24], owner[72], key[52], label[100], page[100], frame[16], after[124], when[124]; } TabRow;
+static TabRow g_tab[TAB_MAX];
+static int g_tabs;
+#define ENT_MAX 48
+typedef struct { char menu[24], owner[72], key[56], label[100], act[8], target[204], after[124], when[124]; } EntRow;
+static EntRow g_ent[ENT_MAX];
+static int g_ents;
+static int g_menuGen = -3;
+static volatile LONG g_menuDirty;   // a plugin declared: read again
+static SRWLOCK g_menuLock = SRWLOCK_INIT;   // g_menuDecl (a plugin may declare from any thread; the tables are the menus')
+static struct { TfePlugin *p; char *json; } g_menuDecl[PLUGIN_MAX];
+static int g_menuDecls;
+static int TabPageOk(const char *p)   // a page directly under menu/: letters, digits, _ and -, then .rml; not a template
+{
+    size_t n = strlen(p);
+    if (n < 5 || n > 96 || _stricmp(p + n - 4, ".rml") != 0 || _strnicmp(p, "tpl_", 4) == 0) return 0;
+    for (size_t i = 0; i + 4 < n; i++) if (!isalnum((unsigned char)p[i]) && p[i] != '_' && p[i] != '-') return 0;
+    return 1;
+}
+static int EntPageOk(const char *p)   // a menu page or dialog: letters, digits, _ - . and /, ending .rml; no quotes
+{
+    size_t n = strlen(p);
+    if (n < 5 || n > 120 || _stricmp(p + n - 4, ".rml") != 0 || p[0] == '/' || strstr(p, "..")) return 0;
+    for (size_t i = 0; i < n; i++) if (!isalnum((unsigned char)p[i]) && !strchr("_-./", p[i])) return 0;
+    return 1;
+}
+// menu/<page> is in mod m; for a plugin (m -1) in its own mod (of its name) or else any enabled mod
+static int MenuPageThere(void *self, const char *owner, int m, const char *page)
+{
+    if (m < 0) {
+        int om = EmModFind(owner, strlen(owner));
+        if (om >= 0 && MenuPageThere(self, owner, om, page)) return 1;
+        for (int i = 0; i < g_emMods; i++) if (i != om && MenuPageThere(self, owner, i, page)) return 1;
+        return 0;
+    }
+    char rel[128];
+    _snprintf_s(rel, sizeof rel, _TRUNCATE, "menu/%s", page);
+    uintptr_t h = EmModOpen(self, m, rel);
+    if (!h) return 0;
+    EmCloseWrap(self, (void *)h);
+    return 1;
+}
+static void MenuTabRows(void *self, const char *owner, int m, JVal *list, const char *file, int *dropped)
+{
+    int row = 0;
+    for (JVal *a = list->kid; a; a = a->next, row++) {
+        const char *key = a->type == 'o' ? JStrOf(a, "key") : NULL, *label = a->type == 'o' ? JStrOf(a, "label") : NULL;
+        const char *page = a->type == 'o' ? JStrOf(a, "page") : NULL, *frame = a->type == 'o' ? JStrOf(a, "frame") : NULL;
+        const char *after = a->type == 'o' ? JStrOf(a, "after") : NULL, *when = a->type == 'o' ? JStrOf(a, "when") : NULL;
+        const char *menu = a->type == 'o' ? JStrOf(a, "menu") : NULL;
+        if (menu && !MsKeyOk(menu)) { Log("ERROR tabs: %s's %s: tab %d: \"menu\" is a name such as \"pause\" or \"options\" - left out", owner, file, row + 1); continue; }
+        if (!key || !MsKeyOk(key)) { Log("ERROR tabs: %s's %s: tab %d needs a \"key\" (letters, digits, _ - ., at most 48) - left out", owner, file, row + 1); continue; }
+        if (!page || !TabPageOk(page)) { Log("ERROR tabs: %s.%s: \"page\" must be a page directly under menu/, such as \"%s_%s.rml\" - left out", owner, key, owner, key); continue; }
+        if (!MenuPageThere(self, owner, m, page)) { Log("ERROR tabs: %s.%s: menu/%s isn't in %s - left out", owner, key, page, m >= 0 ? owner : "an enabled mod"); continue; }
+        int dup = 0;
+        for (int i = 0; i < g_tabs && !dup; i++) dup = !_stricmp(g_tab[i].owner, owner) && !_stricmp(g_tab[i].key, key) && !_stricmp(g_tab[i].menu, menu ? menu : "pause");
+        if (dup) { Log("ERROR tabs: %s.%s is listed twice - the second left out", owner, key); continue; }
+        if (frame && _stricmp(frame, "objectives") && _stricmp(frame, "map")) { Log("ERROR tabs: %s.%s: \"frame\" is \"objectives\" or \"map\" - objectives used", owner, key); frame = NULL; }
+        if (label && !MsTextOk(label, 96)) { Log("ERROR tabs: %s.%s: \"label\" is one line of at most 96 characters - the key used", owner, key); label = NULL; }
+        if (after && !MsTextOk(after, 120)) after = NULL;
+        if (when && !MsTextOk(when, 120)) { Log("ERROR tabs: %s.%s: \"when\" isn't readable - always shown", owner, key); when = NULL; }
+        if (g_tabs >= TAB_MAX) { (*dropped)++; continue; }
+        TabRow *r = &g_tab[g_tabs++];
+        strncpy_s(r->menu, sizeof r->menu, menu ? menu : "pause", _TRUNCATE);
+        for (char *c = r->menu; *c; c++) *c = (char)tolower((unsigned char)*c);
+        strncpy_s(r->owner, sizeof r->owner, owner, _TRUNCATE);
+        strcpy_s(r->key, sizeof r->key, key);
+        strncpy_s(r->label, sizeof r->label, label ? label : key, _TRUNCATE);
+        strcpy_s(r->page, sizeof r->page, page);
+        strcpy_s(r->frame, sizeof r->frame, frame ? frame : "objectives");
+        for (char *c = r->frame; *c; c++) *c = (char)tolower((unsigned char)*c);
+        strcpy_s(r->after, sizeof r->after, after ? after : "");
+        strcpy_s(r->when, sizeof r->when, when ? when : "");
+    }
+}
+static void MenuEntRows(const char *owner, JVal *list, const char *file, int *dropped)
+{
+    int row = 0;
+    for (JVal *a = list->kid; a; a = a->next, row++) {
+        const char *menu = a->type == 'o' ? JStrOf(a, "menu") : NULL, *key = a->type == 'o' ? JStrOf(a, "key") : NULL;
+        const char *label = a->type == 'o' ? JStrOf(a, "label") : NULL, *after = a->type == 'o' ? JStrOf(a, "after") : NULL;
+        const char *when = a->type == 'o' ? JStrOf(a, "when") : NULL;
+        const char *page = a->type == 'o' ? JStrOf(a, "page") : NULL, *dialog = a->type == 'o' ? JStrOf(a, "dialog") : NULL;
+        const char *lua = a->type == 'o' ? JStrOf(a, "lua") : NULL, *hide = a->type == 'o' ? JStrOf(a, "hide") : NULL;
+        char hkey[56];
+        if (hide && MsKeyOk(hide) && !key) { _snprintf_s(hkey, sizeof hkey, _TRUNCATE, "hide-%s", hide); key = hkey; }   // a hide needs no key
+        if (!menu || !MsKeyOk(menu) || !key || !MsKeyOk(key)) { Log("ERROR entries: %s's %s: entry %d needs a \"menu\" (main, extras, pause) and a \"key\" - left out", owner, file, row + 1); continue; }
+        int acts = (page != NULL) + (dialog != NULL) + (lua != NULL) + (hide != NULL);
+        if (acts != 1) { Log("ERROR entries: %s.%s: one of \"page\", \"dialog\", \"lua\" or \"hide\" - left out", owner, key); continue; }
+        if ((page && !EntPageOk(page)) || (dialog && !EntPageOk(dialog))) { Log("ERROR entries: %s.%s: \"%s\" isn't a menu page such as \"mymod_page.rml\" - left out", owner, key, page ? page : dialog); continue; }
+        if (lua && !MsTextOk(lua, 200)) { Log("ERROR entries: %s.%s: \"lua\" is one line of at most 200 characters - left out", owner, key); continue; }
+        if (hide && !MsKeyOk(hide)) { Log("ERROR entries: %s.%s: \"hide\" names one of the game's buttons, such as \"intro\" - left out", owner, key); continue; }
+        if (!hide && (!label || !MsTextOk(label, 96))) { Log("ERROR entries: %s.%s: \"label\" is one line of at most 96 characters - the key used", owner, key); label = NULL; }
+        if (after && !MsTextOk(after, 120)) after = NULL;
+        if (when && !MsTextOk(when, 120)) { Log("ERROR entries: %s.%s: \"when\" isn't readable - always used", owner, key); when = NULL; }
+        int dup = 0;
+        for (int i = 0; i < g_ents && !dup; i++) dup = !_stricmp(g_ent[i].owner, owner) && !_stricmp(g_ent[i].key, key) && !_stricmp(g_ent[i].menu, menu);
+        if (dup) { Log("ERROR entries: %s.%s is listed twice for %s - the second left out", owner, key, menu); continue; }
+        if (g_ents >= ENT_MAX) { (*dropped)++; continue; }
+        EntRow *r = &g_ent[g_ents++];
+        strncpy_s(r->menu, sizeof r->menu, menu, _TRUNCATE);
+        for (char *c = r->menu; *c; c++) *c = (char)tolower((unsigned char)*c);
+        strncpy_s(r->owner, sizeof r->owner, owner, _TRUNCATE);
+        strcpy_s(r->key, sizeof r->key, key);
+        strncpy_s(r->label, sizeof r->label, hide ? "" : label ? label : key, _TRUNCATE);
+        strcpy_s(r->act, sizeof r->act, page ? "page" : dialog ? "dialog" : lua ? "lua" : "hide");
+        strncpy_s(r->target, sizeof r->target, page ? page : dialog ? dialog : lua ? lua : hide, _TRUNCATE);
+        strcpy_s(r->after, sizeof r->after, after ? after : "");
+        strcpy_s(r->when, sizeof r->when, when ? when : "");
+    }
+}
+// one text's lists (want: 1 "tabs", 2 "entries"; need: those it must have, a mod's file its own list)
+static int MenuParse(void *self, const char *owner, int m, const char *t, size_t n, const char *file, int want, int need, int *dt, int *de)
+{
+    JP j; memset(&j, 0, sizeof j);
+    j.p = t; j.end = t + n; j.line = 1; j.cap = JP_ARENA(n); j.arena = (char *)malloc(j.cap);
+    if (!j.arena) return 0;
+    JVal *root = JParse(&j, 0);
+    if (root && !j.err) { JWs(&j); if (j.p < j.end) j.err = "text after the end"; }
+    if (!j.err && (!root || root->type != 'o')) j.err = "not an object { ... }";
+    JVal *tl = !j.err && (want & 1) ? JGet(root, "tabs") : NULL, *el = !j.err && (want & 2) ? JGet(root, "entries") : NULL;
+    if (!j.err && ((tl && tl->type != 'a') || (el && el->type != 'a'))) j.err = "\"tabs\" and \"entries\" are lists [ ... ]";
+    if (!j.err && (((need & 1) && !tl) || ((need & 2) && !el) || (!tl && !el))) j.err = (want & 1) && !(want & 2) ? "no \"tabs\" list" : (want & 2) && !(want & 1) ? "no \"entries\" list" : "no \"tabs\" or \"entries\" list";
+    int ok = !j.err;
+    if (!ok) Log("ERROR menus: %s's %s: %s (line %d) - left out", owner, file, j.err, j.line);
+    else {
+        if (tl) MenuTabRows(self, owner, m, tl, file, dt);
+        if (el) MenuEntRows(owner, el, file, de);
+    }
+    free(j.arena);
+    return ok;
+}
+static void MenuLoad(void)   // game thread, the menus (the mods' files through the menu route)
+{
+    void *self = g_emSelf;
+    if (!self || !g_emCloseNext) return;
+    EmModsRefresh();
+    int dirty = (int)InterlockedExchange(&g_menuDirty, 0);
+    if ((int)g_emGen == g_menuGen && !dirty) return;
+    g_menuGen = (int)g_emGen;
+    g_tabs = g_ents = 0;
+    int files = 0, dt = 0, de = 0;
+    static const char *const FILE_OF[2] = { "tfengine/tabs.json", "tfengine/menu_entries.json" };
+    for (int m = 0; m < g_emMods; m++) {
+        for (int f = 0; f < 2; f++) {
+            uintptr_t h = EmModOpen(self, m, FILE_OF[f]);
+            size_t n = 0; char *t = h ? EmSlurp(self, h, &n) : NULL;
+            if (!t) continue;
+            files += MenuParse(self, g_emMod[m], m, t, n, FILE_OF[f], f + 1, f + 1, &dt, &de);
+            free(t);
+        }
+    }
+    // the plugins' declarations, after the mods' (copied out: a plugin may declare again meanwhile)
+    char *copy[PLUGIN_MAX]; char owner[PLUGIN_MAX][64]; int nc = 0;
+    AcquireSRWLockShared(&g_menuLock);
+    for (int i = 0; i < g_menuDecls; i++) {
+        if (!g_menuDecl[i].json || (copy[nc] = _strdup(g_menuDecl[i].json)) == NULL) continue;
+        strcpy_s(owner[nc], sizeof owner[nc], g_menuDecl[i].p->name);
+        nc++;
+    }
+    ReleaseSRWLockShared(&g_menuLock);
+    for (int i = 0; i < nc; i++) {
+        files += MenuParse(self, owner[i], -1, copy[i], strlen(copy[i]), "MenuDeclare", 3, 0, &dt, &de);
+        free(copy[i]);
+    }
+    if (dt) Log("ERROR tabs: more than %d menu tabs - %d left out", TAB_MAX, dt);
+    if (de) Log("ERROR entries: more than %d menu entries - %d left out", ENT_MAX, de);
+    if (files || g_tabs || g_ents) Log("menus: %d menu tabs and %d menu entries from %d files and declarations", g_tabs, g_ents, files);
+}
+// api->MenuDeclare (tfe_plugins.c; t_plugin is p): the text kept, read into the tables by the next MenuLoad. Checked
+// here so the plugin's log says at once what is wrong with it.
+static int MenuDeclarePlugin(TfePlugin *p, const char *json)
+{
+    size_t n = strnlen(json, 65537);
+    if (n > 65536) { Log("ERROR menus: the declaration is longer than 64 KB - not read"); return 0; }
+    JP j; memset(&j, 0, sizeof j);
+    j.p = json; j.end = json + n; j.line = 1; j.cap = JP_ARENA(n); j.arena = (char *)malloc(j.cap);
+    if (!j.arena) return 0;
+    JVal *root = JParse(&j, 0);
+    if (root && !j.err) { JWs(&j); if (j.p < j.end) j.err = "text after the end"; }
+    JVal *tl = root && !j.err ? JGet(root, "tabs") : NULL, *el = root && !j.err ? JGet(root, "entries") : NULL;
+    int ok = root && !j.err && root->type == 'o' && (tl || el) && (!tl || tl->type == 'a') && (!el || el->type == 'a');
+    if (!ok) Log("ERROR menus: %s (line %d) - not read", j.err ? j.err : !root || root->type != 'o' ? "not an object { ... }" : "no \"tabs\": [ ... ] or \"entries\": [ ... ] list", j.line);
+    free(j.arena);
+    char *copy = ok ? _strdup(json) : NULL;
+    if (!copy) return 0;
+    char *old = NULL;
+    AcquireSRWLockExclusive(&g_menuLock);
+    int i = 0;
+    for (; i < g_menuDecls; i++) if (g_menuDecl[i].p == p) break;
+    if (i < PLUGIN_MAX) {
+        old = i < g_menuDecls ? g_menuDecl[i].json : NULL;
+        g_menuDecl[i].p = p; g_menuDecl[i].json = copy;
+        if (i == g_menuDecls) g_menuDecls++;
+        copy = NULL;
+    }
+    ReleaseSRWLockExclusive(&g_menuLock);
+    free(old);
+    if (copy) { free(copy); return 0; }
+    InterlockedExchange(&g_menuDirty, 1);
+    return 1;
+}
+static int TabListText(char *out, size_t on)   // tfe_call("tabs.list"): "return { { menu = ..., mod = ..., key = ..., ... }, ... }"
+{
+    MenuLoad();
+    int k = _snprintf_s(out, on, _TRUNCATE, "return {\n");
+    if (k < 0) return 0;
+    size_t o = (size_t)k;
+    for (int i = 0; i < g_tabs; i++) {
+        const TabRow *r = &g_tab[i];
+        char nq[60], mq[160], kq[120], lq[220], pq[220], fq[40], aq[260], wq[260];
+        TsLuaStr(nq, sizeof nq, r->menu); TsLuaStr(mq, sizeof mq, r->owner); TsLuaStr(kq, sizeof kq, r->key); TsLuaStr(lq, sizeof lq, r->label);
+        TsLuaStr(pq, sizeof pq, r->page); TsLuaStr(fq, sizeof fq, r->frame); TsLuaStr(aq, sizeof aq, r->after); TsLuaStr(wq, sizeof wq, r->when);
+        k = _snprintf_s(out + o, on - o, _TRUNCATE, "  { menu = %s, mod = %s, key = %s, label = %s, page = %s, frame = %s, after = %s, when = %s },\n", nq, mq, kq, lq, pq, fq, aq, wq);
+        if (k < 0) { out[o] = 0; break; }   // no room: the tabs so far
+        o += (size_t)k;
+    }
+    k = _snprintf_s(out + o, on - o, _TRUNCATE, "}\n");
+    return k >= 0;
+}
+static int EntListText(char *out, size_t on)   // tfe_call("entries.list"): "return { { menu = ..., mod = ..., ... }, ... }"
+{
+    MenuLoad();
+    int k = _snprintf_s(out, on, _TRUNCATE, "return {\n");
+    if (k < 0) return 0;
+    size_t o = (size_t)k;
+    for (int i = 0; i < g_ents; i++) {
+        const EntRow *r = &g_ent[i];
+        char nq[60], mq[160], kq[130], lq[220], aq[24], tq[440], fq[260], wq[260];
+        TsLuaStr(nq, sizeof nq, r->menu); TsLuaStr(mq, sizeof mq, r->owner); TsLuaStr(kq, sizeof kq, r->key); TsLuaStr(lq, sizeof lq, r->label);
+        TsLuaStr(aq, sizeof aq, r->act); TsLuaStr(tq, sizeof tq, r->target); TsLuaStr(fq, sizeof fq, r->after); TsLuaStr(wq, sizeof wq, r->when);
+        k = _snprintf_s(out + o, on - o, _TRUNCATE, "  { menu = %s, mod = %s, key = %s, label = %s, act = %s, target = %s, after = %s, when = %s },\n", nq, mq, kq, lq, aq, tq, fq, wq);
+        if (k < 0) { out[o] = 0; break; }
+        o += (size_t)k;
+    }
+    k = _snprintf_s(out + o, on - o, _TRUNCATE, "}\n");
+    return k >= 0;
+}
+static void InstallMenuTabs(void)   // DllMain: needs the menu route (the templates served through it, the mods' files read)
+{
+    if (!(g_tfeFeat & FEAT_MENU) || !g_emCloseNext) { Log("tabs: the menu route is off - mods' menu tabs and menu entries off"); return; }
+    InterlockedOr(&g_tfeFeat, FEAT_TABS);
+    Log("tabs: mods' menu tabs (tfengine/tabs.json) and menu entries (tfengine/menu_entries.json) on");
+}
+// --- Mods' translated text (v74, Taffer's Engine 1.9.0) -----------------------------------------------------------------
+// The game reads every .txt in localization/ (kexTranslationEx::ReloadLanguages) and adds files of one [!meta] id together
+// (the first file's provider Load, then Add), but only the files the file system lists there: a mod's kpf is under
+// mods/<mod>/, so its files are never among them (and at start-up the mods aren't even mounted yet: kexengine.log has
+// base.kpf at 0.1 s, the mods at 1.5 s). So the engine hands the game's one-file loader each enabled mod's
+// localization/<language>.txt itself (docs/menu-mods.md section 9): once at the menus' first file, and again after each
+// time the game reads its languages again (ReloadLanguages wrapped: the menus reloading all their documents, a language
+// changed). The bottom of the mod list first, so the one listed first is added last.
+static const char *const LANG_FILES[] = { "english", "french", "german", "italian", "spanish", "portuguese", "japanese", "chinese_hans", "chinese_hant" };
+typedef void *(*LangGetFn)(void);
+typedef void (*LangReloadFn)(void *);
+typedef char (*LangFileFn)(void *, const void *, size_t);
+static LangReloadFn volatile g_langNext;
+static int g_langFiles = -1;   // files added the last time (-1: not yet)
+static void LangAddMods(void *tr)   // game thread
+{
+    void *self = g_emSelf;
+    if (!self || !g_emCloseNext || !tr) return;
+    EmModsRefresh();
+    int n = 0, bad = 0;
+    char who[400] = "";
+    for (int m = g_emMods - 1; m >= 0; m--) {
+        int mine = 0;
+        for (int l = 0; l < (int)(sizeof LANG_FILES / sizeof LANG_FILES[0]); l++) {
+            char rel[64];
+            _snprintf_s(rel, sizeof rel, _TRUNCATE, "localization/%s.txt", LANG_FILES[l]);
+            uintptr_t h = EmModOpen(self, m, rel);
+            size_t len = 0; char *t = h ? EmSlurp(self, h, &len) : NULL;
+            if (!t) continue;
+            char ok = 0;
+            __try { ok = ((LangFileFn)(g_exe + RVA_FN_LANG_FILE))(tr, t, len); } __except (EXCEPTION_EXECUTE_HANDLER) { ok = 0; }
+            free(t);
+            if (ok) { n++; mine++; }
+            else { bad++; Log("ERROR languages: %s's %s couldn't be read (it needs [!meta] and id = \"<language>\" first)", g_emMod[m], rel); }
+        }
+        if (mine) { char one[100]; _snprintf_s(one, sizeof one, _TRUNCATE, "%s%s (%d)", who[0] ? ", " : "", g_emMod[m], mine); strncat_s(who, sizeof who, one, _TRUNCATE); }
+    }
+    if (n != g_langFiles || bad) Log("languages: %d of the mods' localization files added%s%s", n, n ? ": " : "", who);
+    g_langFiles = n;
+}
+static void LangReloadWrap(void *tr)   // the game reads its languages again: then the mods' files, as at the start
+{
+    g_langNext(tr);
+    LangAddMods(tr);
+}
+static void LangStart(void)   // the menus' first file: the mods are mounted, the menu route is up
+{
+    if (!(g_tfeFeat & FEAT_LANG)) return;
+    void *tr = NULL;
+    __try { tr = ((LangGetFn)(g_exe + RVA_FN_LANG_GET))(); } __except (EXCEPTION_EXECUTE_HANDLER) { tr = NULL; }
+    LangAddMods(tr);
+}
+static void InstallLang(void)   // DllMain
+{
+    if (!RVA_FN_LANG_GET || !RVA_FN_LANG_RELOAD || !RVA_FN_LANG_FILE || !(g_tfeFeat & FEAT_MENU) || !g_emCloseNext) {
+        Log("languages: the game's code isn't where expected (or the menu route is off) - mods' localization files aren't read");
+        return;
+    }
+    if (!HookWrap(g_exe + RVA_FN_LANG_RELOAD, (const unsigned char *)"\x48\x89\x5C\x24\x18\x55\x56\x57", 8, (void *)LangReloadWrap, (void *volatile *)&g_langNext, "languages (ReloadLanguages)")) return;
+    InterlockedOr(&g_tfeFeat, FEAT_LANG);
+    Log("languages: mods' localization files (localization/<language>.txt) on");
+}
 static int LuaDispatch(int argc, const char *const *argv, char *out, size_t on)
 {
     const char *name = argv[0];
@@ -3393,6 +3925,8 @@ static int LuaDispatch(int argc, const char *const *argv, char *out, size_t on)
     if (!_stricmp(name, "keys.defaults")) return (g_tfeFeat & FEAT_KEYS) ? ActDefaults(out, on) : 0;   // v73: tfengine.kpf's modscript.lua
     if (!_stricmp(name, "engine.state")) return SettingsStateText(out, on);
     if (!_stricmp(name, "shop.rows")) { if (argc < 2 || !argv[1]) return 0; return ShopRowsText(argv[1], out, on); }   // v67
+    if (!_stricmp(name, "tabs.list")) return (g_tfeFeat & FEAT_TABS) ? TabListText(out, on) : 0;   // v74: tfengine.kpf's ext/tpl_sim.lua
+    if (!_stricmp(name, "entries.list")) return (g_tfeFeat & FEAT_TABS) ? EntListText(out, on) : 0;   // v74: tfengine.kpf's menu entries
     if (!_stricmp(name, "quest.get")) {   // v70 (1.8.0): a quest value (the mission's or the campaign's) as text, nil when there is none
         if (argc < 2 || !argv[1] || !argv[1][0]) return 0;
         void **q = QuestIface();
@@ -3738,4 +4272,6 @@ static void EngineFeatures(void)
     InstallLuaBridge();              // v56
     InstallSquirrelBridge(img);      // v72
     InstallModKeys();                // v73 (after v50: needs the menu route)
+    InstallMenuTabs();              // v74 (after v50: needs the menu route)
+    InstallLang();                  // v74 (needs the menu route)
 }

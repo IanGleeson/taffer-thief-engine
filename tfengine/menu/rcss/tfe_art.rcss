@@ -1,0 +1,70 @@
+/* Taffer's Engine: the game's art by name (docs/ui.md). Written by tools/art_pieces.py: do not edit.
+   Each sprite is a piece of the game's own texture, cut by the menus at run time; nothing of the art is shipped. */
+
+@spritesheet {
+    src: "/menu/assets/menu_fg_pause_objectives_16-10.dds";
+    tfe_pause_plate_l: 1048px 0px 47px 118px;
+    tfe_pause_plate_m: 1120px 0px 80px 118px;
+    tfe_pause_plate_r: 1285px 0px 21px 118px;
+    tfe_pause_plate_end: 1306px 0px 19px 118px;
+}
+
+@media (min-resolution: 1.2x) {
+    @spritesheet {
+        src: "/menu/assets/menu_fg_pause_objectives_16-10@2x.dds";
+        resolution: 2x;
+        tfe_pause_plate_l: 2082px 0px 94px 238px;
+        tfe_pause_plate_m: 2226px 0px 160px 238px;
+        tfe_pause_plate_r: 2561px 0px 42px 238px;
+        tfe_pause_plate_end: 2603px 0px 38px 238px;
+    }
+}
+
+@spritesheet {
+    src: "/menu/assets/menu_fg_options.dds";
+    tfe_options_plate_l: 198px 36px 18px 84px;
+    tfe_options_plate_post: 442px 36px 18px 84px;
+    tfe_options_plate_m: 240px 36px 160px 84px;
+    tfe_options_plate_r: 404px 36px 4px 84px;
+    tfe_options_plate_end: 1172px 36px 16px 84px;
+}
+
+@media (min-resolution: 1.2x) {
+    @spritesheet {
+        src: "/menu/assets/menu_fg_options@2x.dds";
+        resolution: 2x;
+        tfe_options_plate_l: 400px 72px 36px 168px;
+        tfe_options_plate_post: 888px 72px 36px 168px;
+        tfe_options_plate_m: 484px 72px 320px 168px;
+        tfe_options_plate_r: 812px 72px 8px 168px;
+        tfe_options_plate_end: 2348px 72px 32px 168px;
+    }
+}
+
+@spritesheet {
+    src: "/menu/assets/menu_fg_shop_16-10.dds";
+    tfe_shop_box: 1400px 0px 336px 90px;
+}
+
+@media (min-resolution: 1.2x) {
+    @spritesheet {
+        src: "/menu/assets/menu_fg_shop_16-10@2x.dds";
+        resolution: 2x;
+        tfe_shop_box: 2789px 0px 669px 180px;
+    }
+}
+
+@spritesheet {
+    src: "/menu/assets/menu_fg_tech_popup1_nobutton.dds";
+    tfe_popup: 0px 0px 1056px 440px;
+    tfe_popup_inner: 90px 150px 876px 240px;
+}
+
+@media (min-resolution: 1.2x) {
+    @spritesheet {
+        src: "/menu/assets/menu_fg_tech_popup1_nobutton@2x.dds";
+        resolution: 2x;
+        tfe_popup: 0px 0px 2112px 880px;
+        tfe_popup_inner: 180px 300px 1752px 480px;
+    }
+}

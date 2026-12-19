@@ -308,6 +308,14 @@ static int ApiSettingsDeclare(TfePlugin *self, const char *json)
     AS_PLUGIN(self); int r = MsDeclarePlugin(p, json); END_PLUGIN;
     return r;
 }
+static int MenuDeclarePlugin(TfePlugin *p, const char *json);   // tfe_fixes.c (menu tabs and menu entries)
+static int ApiMenuDeclare(TfePlugin *self, const char *json)
+{
+    TfePlugin *p = PluginOf(self);
+    if (!p || !json) return 0;
+    AS_PLUGIN(self); int r = MenuDeclarePlugin(p, json); END_PLUGIN;
+    return r;
+}
 
 static TfeApi g_api;
 static void ApiFill(void)
@@ -325,6 +333,7 @@ static void ApiFill(void)
     a->On = ApiOn;
     a->LuaFunction = ApiLuaFunction;   // v56 (interface 2)
     a->SettingsDeclare = ApiSettingsDeclare;   // v59 (interface 3)
+    a->MenuDeclare = ApiMenuDeclare;   // v74 (interface 4)
 }
 
 // --- loading --------------------------------------------------------------------------------------------------------

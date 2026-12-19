@@ -1,0 +1,215 @@
+/* Taffer's Engine 1.9.0: the interface library's styles (docs/ui.md), linked into every menu template after
+   rcss/tfe_art.rcss (the game's art by name). Widgets that look like the game's own, for mods' pages.
+   The game's rml.rcss sets box-sizing: border-box on everything: a width or height here includes the padding (a
+   tiled decorator is scaled to the box's height, so a plate's height has to be its picture's). */
+
+/* ---- Tab bars (lua/tfe_ui.lua tfe_ui.tabs): a row of plates, each an equal share of the bar's width ---------------- */
+tfe_tabbar {
+    display: flex;
+    flex-direction: row;
+    height: 118dp;
+}
+
+tfe_tab {
+    display: block;
+    flex: 1 1 0dp;
+    white-space: nowrap;
+    overflow: hidden;
+    text-align: center;
+    color: var(--button-color);
+}
+
+tfe_tab:hover {
+    color: var(--button-focus-color);
+}
+
+tfe_tab:active {
+    color: var(--button-active-color);
+}
+
+tfe_tab.tfe_cur {
+    color: var(--button-active-color);
+    pointer-events: none;
+}
+
+tfe_tabarrow {
+    display: block;
+    flex: 0 0 auto;
+}
+
+tfe_tabarrow.tfe_end {
+    pointer-events: none;
+}
+
+tfe_tabarrow.tfe_end tfe_tabicon {
+    opacity: 0.3;
+}
+
+tfe_tabicon {
+    display: block;
+}
+
+tfe_tabarrow.left tfe_tabicon {
+    decorator: image(arrow_left_idle scale-none);
+}
+
+tfe_tabarrow.left:hover tfe_tabicon {
+    decorator: image(arrow_left_hover scale-none);
+}
+
+tfe_tabarrow.right tfe_tabicon {
+    decorator: image(arrow_right_idle scale-none);
+}
+
+tfe_tabarrow.right:hover tfe_tabicon {
+    decorator: image(arrow_right_hover scale-none);
+}
+
+tfe_tabend {
+    display: block;
+    flex: 0 0 auto;
+}
+
+/* the "pause" look: the pause menu's plates (a window 39dp in from the left, 16dp from the right, 30dp from the top) */
+tfe_tabbar.tfe_look_pause tfe_tab {
+    height: 118dp;
+    padding: 30dp 16dp 14dp 39dp;
+    decorator: tiled-horizontal(tfe_pause_plate_l, tfe_pause_plate_m, tfe_pause_plate_r);
+    font-size: 20pt;
+    line-height: 74dp;
+}
+
+tfe_tabbar.tfe_look_pause tfe_tabarrow {
+    width: 95dp;
+    height: 118dp;
+    padding: 30dp 16dp 14dp 39dp;
+    decorator: tiled-horizontal(tfe_pause_plate_l, tfe_pause_plate_m, tfe_pause_plate_r);
+}
+
+tfe_tabbar.tfe_look_pause tfe_tabicon {
+    width: 40dp;
+    height: 48dp;
+    margin-top: 13dp;
+}
+
+tfe_tabbar.tfe_look_pause tfe_tabend {
+    width: 19dp;
+    height: 118dp;
+    decorator: image(tfe_pause_plate_end);
+}
+
+/* the "options" look: the Options page's tab strip (plates 84dp high, cut from menu_fg_options; ext/tpl_options.rcss puts
+   the bar over the painted strip) */
+tfe_tabbar.tfe_look_options {
+    height: 84dp;
+}
+
+tfe_tabbar.tfe_look_options tfe_tab,
+tfe_tabbar.tfe_look_options tfe_tabarrow {
+    height: 84dp;
+    padding: 11dp 4dp 17dp 18dp;
+    decorator: tiled-horizontal(tfe_options_plate_post, tfe_options_plate_m, tfe_options_plate_r);
+}
+
+tfe_tabbar.tfe_look_options tfe_tab:first-child,
+tfe_tabbar.tfe_look_options tfe_tabarrow:first-child {
+    decorator: tiled-horizontal(tfe_options_plate_l, tfe_options_plate_m, tfe_options_plate_r);
+}
+
+tfe_tabbar.tfe_look_options tfe_tab {
+    font-size: 22pt;
+    line-height: 56dp;
+}
+
+tfe_tabbar.tfe_look_options tfe_tabarrow {
+    width: 70dp;
+}
+
+tfe_tabbar.tfe_look_options tfe_tabicon {
+    width: 40dp;
+    height: 48dp;
+    margin: 4dp 4dp 0dp 4dp;
+}
+
+tfe_tabbar.tfe_look_options tfe_tabend {
+    width: 16dp;
+    height: 84dp;
+    decorator: image(tfe_options_plate_end);
+}
+
+/* text sizes for narrower plates (set by tfe_ui.tabs from the plates' width; body first: they win over a look's own size,
+   a mod's look included) */
+body tfe_tabbar.tfe_f19 tfe_tab {
+    font-size: 19pt;
+}
+
+body tfe_tabbar.tfe_f17 tfe_tab {
+    font-size: 17pt;
+}
+
+body tfe_tabbar.tfe_f15 tfe_tab {
+    font-size: 15pt;
+}
+
+body tfe_tabbar.tfe_f13 tfe_tab {
+    font-size: 13pt;
+}
+
+/* a game button a mod's menu entry hides ("hide" in tfengine/menu_entries.json) */
+.tfe_hidden {
+    display: none;
+}
+
+/* ---- A framed box: the shop's Cash frame, stretched to the box (give it a width and height) ------------------------ */
+tfe_box {
+    display: block;
+    decorator: image(tfe_shop_box fill);
+    padding: 14dp 20dp 14dp 20dp;
+}
+
+/* ---- A plate button: one of the main menu's button tiles (376 x 112dp, as the main menu's) ---------------------------- */
+tfe_platebutton {
+    tab-index: auto;
+    nav: auto;
+
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    width: 376dp;
+    height: 112dp;
+
+    decorator: image(menu_fg_main_buttontile_middle);
+    color: var(--button-color);
+    font-size: 26pt;
+    text-align: center;
+}
+
+tfe_platebutton:hover,
+tfe_platebutton:focus {
+    color: var(--button-focus-color);
+}
+
+tfe_platebutton:active {
+    color: var(--button-active-color);
+}
+
+/* ---- A popup frame: a dialog's frame at any size (its title band 0-120dp, the panel below; text inside the panel) ---- */
+tfe_popup {
+    position: relative;
+    display: block;
+    decorator: ninepatch(tfe_popup, tfe_popup_inner);
+    padding: 150dp 90dp 50dp 90dp;
+}
+
+tfe_popup_title {
+    position: absolute;
+    left: 60dp;
+    right: 60dp;
+    top: 30dp;
+    height: 70dp;
+
+    display: block;
+    font-size: 26pt;
+    line-height: 70dp;
+    text-align: center;
+}

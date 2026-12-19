@@ -6,7 +6,7 @@ with how each part was found and tested, is in taffer-thief-coop's docs/devlog.m
 
 ### Its own repository (v53; 16 December 2026)
 
-**Built and checked offline; not run in the game yet.**
+**Built, checked offline, and run in the game (19 December 2026, runs ui1-ui3; below).**
 - The address table split from co-op's: sigs/tfe_sigs.txt (21 entries) -> tfe_sigs.h (`TFE_SIG_*`, `g_tfeSigDefs`,
   `g_tfeSigRva`); make_sigs.py takes `--list`, `--out`, `--prefix`, so a plugin keeps a table of its own (co-op:
   174 entries in tfc_sigs.h).
@@ -683,3 +683,77 @@ at +0x18, count +0xE24.
   the frame function (unwind data for crash reports). (3) A layer not the checked one empties the pages too. Offline test
   now runs the game's own hooked reset on the fake layer (a reset with no draw drops the pages); both builds 0 failed; in
   the game ovmany of5 (150 shown, no crash) and etest of6 (all steps), 0 ERROR.
+
+### 1.9.0: an interface for mods (v74; 19 December 2026)
+
+**Built, checked offline, and run in the game (19 December 2026, runs ui1-ui3; below).** Plan: analysis/ui-for-mods-plan.md (one release, decided by the
+user; the art's pictures stay local).
+- Template extensions: a mod's `menu/ext/tpl_<name>.lua` / `.rcss` on every page of that template. The game's five
+  templates are known to the engine (`TPL_GAME`: tpl_options and tpl_sim are built on tpl_menu). `EmTemplate` puts a
+  template's extensions (and the interface library) before its `</head>`; every page on a template with extensions is
+  served with `tfe_ext.tpls[page]` (its chain, outermost first) and `tfe_ext.fire` runs the chain's handlers before the
+  page's own, whichever body handler calls it (tpl_sim's own `onshow`, or the page's `onload`). `tfe_ext.reset_tpl`
+  clears a template's handlers as its scripts run again with each page.
+- Menu tabs: `tfengine/tabs.json` (`menu`, `key`, `label`, `page` checked in the mod, `frame`, `after`, `when`) read
+  per mod-list change, `tfe_call("tabs.list")`; tfengine.kpf's `ext/tpl_sim.lua` lays them out with the tab bar: the
+  game's two first, the mods' by "after". The plates are the Map plate cut from the pause frame (1x and 2x measured: the
+  2x art isn't exactly twice the 1x), the bar 773dp at 16:10 over the plain rail beside the bumper plates (x 682-1455),
+  538dp at 4:3 (642-1180, the same strip 145 left); 6 plates fit at 16:10, 4 at 4:3, then arrow plates scroll the row.
+- Menu entries: `tfengine/menu_entries.json` (`menu` main / extras / pause, one of `page` / `dialog` / `lua`, `after`,
+  `when`), `tfe_call("entries.list")`; put in by tfengine.kpf's `ext/main.lua`, `ext/main_extras.lua` and
+  `ext/tpl_sim.lua` as the game's own buttons, placed by what the game's buttons open. The engine's Extras link and
+  Taffer's Co-op's Co-op button moved onto it.
+- The interface library: `menu/lua/tfe_ui.lua` (tab bars with looks, menu entries, helpers), `menu/rcss/tfe_ui.rcss`
+  (tab bar, framed box, plate button, popup frame) and `menu/rcss/tfe_art.rcss` (the game's art by name), linked into
+  every template. `tools/art_pieces.py` writes tfe_art.rcss and docs/art-names.md from its table and checks every piece
+  by a fingerprint (4 x 4 average colours) in tools/art_pieces.json.
+- `FEAT_TABS` (the menu route): the Engine tab's "Mods' tabs and buttons" row.
+- Added before the first test (user: "we want all of these"; plan section 8):
+  - PgUp / PgDn step through the pause menu's tabs, as in Options.
+  - `"hide"` entries take one of the game's buttons away (main, extras, pause); each leaves room for one more entry. The
+    button gets the class `tfe_hidden` (display none), so entries placed after it still find it.
+  - `tfe_ui.look_add(name, sizes)`: mods' own tab bar looks. The library's text-size classes are written `body tfe_tabbar.
+    tfe_fNN tfe_tab`, so they win over a look's own size in a mod's stylesheet. The unused `pad` field is gone.
+  - The feature check `load(tfe_call("engine.state"))().feat.tabs` in menu-mods.md and ui.md.
+  - Options as a second tab host: `"menu": "options"`; tfengine.kpf's `ext/tpl_options.lua` / `.rcss`; the "options"
+    look from menu_fg_options (left edge, post, border, right slice, end: 84dp high). The frame picture is drawn centred
+    in its 1392 x 1020dp window (RmlUi's image decorator centres a scale-none picture, if I have its default right: the
+    picture is 1384 x 1016, 2x 2776 x 2032), so the bar is at 202, 38dp and the 2x rects are 4px right of twice the 1x;
+    to check on the first screenshot. A mod's tab page counts as top level for `options.menu` (wrapped
+    `options.is_top_level`), so switching tabs from it swaps instead of backing out of Options; the game's Revert (its
+    button, Backspace, the gamepad's Y) is off on it (it reverts the game's tab shown last).
+  - Translated text: the game's `kexTranslationEx::ReloadLanguages` (0x29560 old build) lists every `.txt` in
+    `localization/` and hands each to its one-file loader (0x2A150), which adds a file whose `[!meta] id` is already
+    loaded into that language (the provider's `Add`, +0x28; `Load`, +0x20, clears first). The first game run showed a
+    mod's file never gets there: a mod's kpf is under `mods/<mod>/` in the file system (the listing only sees the root),
+    and the languages are read at start-up before the mods are mounted (kexengine.log: base.kpf 0.1 s, mods 1.5 s). So the
+    engine hands the loader each enabled mod's `localization/<language>.txt` itself (`LangAddMods`): at the menus' first
+    file, and after every `ReloadLanguages` (wrapped: the menus reloading their documents, a language change). New sigs
+    RVA_FN_LANG_GET (the kexTranslationEx static), RVA_FN_LANG_RELOAD, RVA_FN_LANG_FILE; FEAT_LANG, `feat.lang`, the
+    Engine tab's "Mods' translated text" row. menu-mods.md section 9.
+  - Mods' own templates: the fixed `TPL_GAME` table became rows (`TplRow`): the game's five, then a mod's
+    `menu/tpl_<name>.rml` found the first time a page or the menus name it (`TplFind`: its file read from the mods, its
+    own `<body template>` naming what it is built on, up to 4 deep), its extensions probed as the game's.
+  - Plugins: `api->MenuDeclare(self, json)` (interface 4) with `tabs` and/or `entries`. Tab and entry rows now keep
+    their owner's name (a mod or a plugin) instead of a mod-list index; mods' files and plugins' declarations go through
+    one reader (`MenuParse`); a declaration marks the lists to be read again. A plugin's tab page is looked for in its
+    own mod, then any enabled one.
+
+In the game (test copy, etest + tg; the kit with tfuitest.kpf, a test mod: an Options tab, four more pause tabs, Intro
+hidden, an Extras button to a page on its own template):
+- Run ui1: the main menu's Co-op entry after Load Game and Intro gone; Extras' "Template test" after Mods and the engine
+  link before Back; the test mod's template page ran its template extension (tfe_ext.page tfuitest_tpl) in a popup frame
+  (the ninepatch's first time on screen: right); Options' tab bar with Test Tab, PgUp wrapping to it (its page, no Revert)
+  and PgDn back. Two faults: the plates were squashed, and Tweaks' tab showed `$tftweaks:statsTab`.
+- The plates: the game's rml.rcss sets `* { box-sizing: border-box }`, so a plate's height included its padding (56dp
+  for 84, 74 for 118) and the tiled decorator scales its pieces to the box's height. Heights and arrow widths now count
+  the padding. Measured against the art at 4K (2 px per dp, the window at x 528): the Options picture is drawn centred
+  ((2, 2) dp in, both bumper boxes and the panel agree), so the bar at 202, 38 and the 2x rects were right; after the
+  fix (ui2) the strip matches the painted one row for row at both ends.
+- The label: see "Translated text" above; ui3 showed "Stats" (log: 9 files from tftweaks).
+- ui3: the pause bar full height with its arrow plates; PgDn through Objectives, Map, Stats (the Mission Stats page),
+  Test 1, Test 2 (the row scrolled, the left arrow lit), Test 4 (the right arrow greyed), then round to Objectives (the
+  row back at the start). 0 ERROR in the engine's log. kexengine.log: 9 "Replacing localization string [!meta]id"
+  warnings (each file sets its language's id again, to the same value).
+- Not tried: clicking a plate (tg clicks only the window's centre), the gamepad's bumpers, 4:3, a plugin's
+  MenuDeclare in the game (offline only).

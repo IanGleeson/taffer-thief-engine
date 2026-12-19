@@ -41,7 +41,7 @@
 
 #include <stddef.h>
 
-#define TFE_API_VERSION 3   // 2: LuaFunction; 3: SettingsDeclare, TFE_EV_SETTING
+#define TFE_API_VERSION 4   // 2: LuaFunction; 3: SettingsDeclare, TFE_EV_SETTING; 4: MenuDeclare
 
 #ifdef __cplusplus
 extern "C" {
@@ -205,6 +205,18 @@ typedef struct TfeApi {
     // the plugin's own settings (Setting / SettingInt above); TFE_EV_SETTING says when one changes. Declaring again
     // replaces the list. 1 = read; 0 = not (the reason is in the plugin's log).
     int (*SettingsDeclare)(TfePlugin *self, const char *json);
+
+    // --- menu tabs and menu entries (version 4, Taffer's Engine 1.9.0) ---
+    // Tabs for the pause menu or Options, and buttons for the main menu, Extras or the pause menu: JSON text with the
+    // lists a mod's tfengine/tabs.json and tfengine/menu_entries.json have (docs/menu-mods.md, "Menu tabs" and "Menu
+    // entries"), either or both, e.g.
+    //     { "tabs": [ { "menu": "pause", "key": "log", "label": "Log", "page": "hello_log.rml", "after": "map" } ],
+    //       "entries": [ { "menu": "pause", "key": "greet", "label": "Greet", "lua": "tfe_call('hello.greet')" },
+    //                    { "menu": "main", "hide": "intro" } ] }
+    // The pages are menu files, so they come from a mod: the plugin's own (a kpf of its name) or any enabled one. "when"
+    // reads the plugin's own settings (@self.<key>). Declaring again replaces the lists. 1 = read; 0 = not (the reason is
+    // in the plugin's log).
+    int (*MenuDeclare)(TfePlugin *self, const char *json);
 } TfeApi;
 
 #define TFE_API_HAS(api, field) ((api)->size >= offsetof(TfeApi, field) + sizeof((api)->field))

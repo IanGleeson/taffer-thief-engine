@@ -1,4 +1,4 @@
-TAFFER'S ENGINE  1.8.0
+TAFFER'S ENGINE  1.9.0
 ======================
 
 WHAT IT DOES
@@ -30,6 +30,21 @@ WHAT IT DOES
       uses it; this mod does that. Needs the dxgi.dll from Taffer's
       Engine 1.8.0.
 
+  Tabs:
+    - Mods can add their own tabs beside the pause menu's Objectives and
+      Map (Taffer's Tweaks' Mission Stats is one), and beside Options'
+      Game, Controls, Video and Audio. The tabs are drawn with the frame's
+      own plates; with more than fit, arrows at the ends scroll the row,
+      and PgUp / PgDn and the gamepad's bumpers go through every tab. With
+      no mod's tab, the menu is the game's own. Needs the dxgi.dll from
+      Taffer's Engine 1.9.0.
+
+  Buttons:
+    - Mods can add buttons to the main menu, Extras and the pause menu
+      (Taffer's Co-op's Co-op button, and this mod's own link in Extras),
+      or take one of the game's away. Needs the dxgi.dll from Taffer's
+      Engine 1.9.0.
+
   Extras > Taffer's Engine, the settings page:
     Mods    - the settings mods and plugins put here, under each mod's
               name, in the order of Extras > Mods (Taffer's Tweaks' shop
@@ -45,10 +60,13 @@ WHAT IT DOES
   dxgi.dll also reads menu pages from every mod that is on in Extras >
   Mods (the game only reads its own), runs every mod's modscript.lua (the
   game ran only the first it found), and lets mods add to a game page
-  instead of replacing it, with scripts and stylesheets. Taffer's Co-op's
-  page comes in this way. For modders: docs/menu-mods.md in the engine's
-  repository, docs/settings.md for a mod's settings on the Mods tab, and
-  docs/shop.md for the shop.
+  instead of replacing it, with scripts and stylesheets (since 1.9.0 also
+  to every page built on one of the game's templates, or a mod's own, at once),
+  and adds each mod's own text to the game's languages. Taffer's
+  Co-op's page comes in this way. For modders: docs/menu-mods.md in the
+  engine's repository, docs/ui.md for pieces that look like the game's own
+  (tab bars, frames, buttons, the game's art by name), docs/settings.md for
+  a mod's settings on the Mods tab, and docs/shop.md for the shop.
 
   dxgi.dll's other fixes work without this mod: Extras > Mods shows each
   mod's picture, a mod's HUD icon no longer blanks another's picture when it
@@ -124,4 +142,4 @@ Problems? dxgi.dll's log is tfengine_<number>.log in
   "shop lists", "shop tags", "settings" and "plugins". A plugin may write a log of its own
   there (Taffer's Co-op: tfcoop_<number>.log).
 
-by Taffer - version 1.8.0
+by Taffer - version 1.9.0

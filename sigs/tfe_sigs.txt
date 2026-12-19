@@ -52,3 +52,6 @@ RVA_PLAYER_OBJ             0xF71EB78  exe  # v73: the player's object id (int; 0
 RVA_GAME_ALLOC             0x14B4E40  exe  # v73: the game's allocator object (vt+0x18 alloc(this, n), vt+0x28 free(this, p)): a posted message's string data comes from it
 RVA_BINDSVC_PTR            0x1579B58  exe  # v73: the bind service* (vt+0x40 Bind(key, "\"command\"") into the current set, vt+0xD8 SetSet(set, 1), vt+0xE0 GetSet(int *); a Controls row binds in set 1)
 RVA_FN_SAVECONFIG          0x0294F60  exe  # v73: void SaveConfig(void): kexengine.cfg, cam_user.cfg and user.bnd (leaving Options, Extras > Mods' apply)
+RVA_FN_LANG_GET            0x03801F0  exe  # v74 engine: the translations object (kexTranslationEx, a function-local static: returns it, made the first time)
+RVA_FN_LANG_RELOAD         0x0029560  exe  # v74 engine: kexTranslationEx::ReloadLanguages(this): every localization/*.txt the file system lists, files of one [!meta] id added together
+RVA_FN_LANG_FILE           0x002A150  exe  # v74 engine: kexTranslationEx: one language file (this, data, size) -> bool: its [!meta] id read, a new language made or the text added to that one (the provider's Add)

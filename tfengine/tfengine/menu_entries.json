@@ -1,0 +1,5 @@
+{
+  "entries": [
+    { "menu": "extras", "key": "settings", "label": "Taffer's Engine", "page": "tfe_settings.rml" }
+  ]
+}

@@ -1,0 +1,19 @@
+/* Taffer's Engine 1.9.0: the Options page's tabs (ext/tpl_options.lua), with every Options page. Nothing shows until a
+   mod adds a tab: then a tab bar covers the painted strip of Game, Controls, Video and Audio, between the two bumper
+   boxes (the frame picture is drawn centred in options_window: the strip runs 202-1192dp, 38dp down). */
+tfe_tabbar#tfe_options_tabs {
+    position: absolute;
+    left: 202dp;
+    top: 38dp;
+    width: 990dp;
+}
+
+/* the game's own four tab buttons give way */
+options_window.tfe_tabs_on options_tbutton {
+    display: none;
+}
+
+/* a mod's tab page: no Revert (the game's reverts its own tab shown last) */
+body.tfe_tabpage menu_action.no_binds {
+    display: none;
+}
