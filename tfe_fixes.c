@@ -14,7 +14,7 @@
 // v46 (16 December 2026): split out of dxgi_proxy.c, the code moved as it was.
 
 // v52: which features went in (the settings page's Engine tab lists them)
-enum { FEAT_PICTURES = 1, FEAT_OVERLAY = 2, FEAT_ICONS = 4, FEAT_LISTS = 8, FEAT_MENU = 16, FEAT_LUA = 32, FEAT_EXT = 64, FEAT_LUA_ADDRS = 128, FEAT_OVL_ITEMS = 256, FEAT_OVL_FRAME = 512, FEAT_OVL_BITMAPS = 1024, FEAT_OVL_KEEP = 2048, FEAT_DDS32 = 4096, FEAT_OVL_MENU = 8192, FEAT_OVL_HANDLERS = 16384, FEAT_OVL_ALPHA = 32768, FEAT_MAP_PAGES = 65536, FEAT_SQUIRREL = 131072, FEAT_KEYS = 262144, FEAT_KEYS_ADDRS = 524288, FEAT_TABS = 1048576, FEAT_LANG = 2097152 };   // v74: FEAT_TABS, FEAT_LANG   // v73: FEAT_KEYS   // v72: FEAT_SQUIRREL   // v70: FEAT_MAP_PAGES   // v69: FEAT_OVL_ALPHA   // v68: FEAT_OVL_HANDLERS   // v66: FEAT_OVL_MENU   // v65: FEAT_DDS32   // v64: FEAT_OVL_KEEP   // v62: FEAT_OVL_BITMAPS   // v61: FEAT_OVL_FRAME   // v60: FEAT_OVL_ITEMS   // v56: FEAT_LUA (was the Kex command)
+enum { FEAT_PICTURES = 1, FEAT_OVERLAY = 2, FEAT_ICONS = 4, FEAT_LISTS = 8, FEAT_MENU = 16, FEAT_LUA = 32, FEAT_EXT = 64, FEAT_LUA_ADDRS = 128, FEAT_OVL_ITEMS = 256, FEAT_OVL_FRAME = 512, FEAT_OVL_BITMAPS = 1024, FEAT_OVL_KEEP = 2048, FEAT_DDS32 = 4096, FEAT_OVL_MENU = 8192, FEAT_OVL_HANDLERS = 16384, FEAT_OVL_ALPHA = 32768, FEAT_MAP_PAGES = 65536, FEAT_SQUIRREL = 131072, FEAT_KEYS = 262144, FEAT_KEYS_ADDRS = 524288, FEAT_TABS = 1048576, FEAT_LANG = 2097152, FEAT_READY = 4194304 };   // v75: FEAT_READY   // v74: FEAT_TABS, FEAT_LANG   // v73: FEAT_KEYS   // v72: FEAT_SQUIRREL   // v70: FEAT_MAP_PAGES   // v69: FEAT_OVL_ALPHA   // v68: FEAT_OVL_HANDLERS   // v66: FEAT_OVL_MENU   // v65: FEAT_DDS32   // v64: FEAT_OVL_KEEP   // v62: FEAT_OVL_BITMAPS   // v61: FEAT_OVL_FRAME   // v60: FEAT_OVL_ITEMS   // v56: FEAT_LUA (was the Kex command)
 static volatile long g_tfeFeat;
 static volatile DWORD g_menuTid;   // v72 (review): the menus' thread (EmOpenWrap's first file), compared with the scripts' (Squirrel bridge)
 
@@ -1834,13 +1834,14 @@ static uintptr_t EmServeBuf(EmBuf *b)
 // --- the helper every extended page loads ---
 static const char EM_HELPER[] =
     "-- Taffer's Engine (dxgi.dll): page extensions. A mod's menu/ext/<page>.lua runs each time that page loads, after the\n"
-    "-- page's own scripts; tfe_ext.on(\"load\" or \"show\", fn) in it adds fn(document) after the page's own onload / onshow.\n"
+    "-- page's own scripts; tfe_ext.on(\"load\" or \"show\", fn) in it adds fn(document) after the page's own onload / onshow,\n"
+    "-- tfe_ext.on(\"ready\", fn) once the page has made its data-bound content, and each time that changes (v75, 1.10.0).\n"
     "-- The mods run from the bottom of the mod list up: the one listed first runs last, so its changes win, as its files do.\n"
     "tfe_ext = tfe_ext or { handlers = {} }\n"
     "tfe_ext.tpls = tfe_ext.tpls or {}   -- v74: page -> its templates, outermost first (template extensions)\n"
     "function tfe_ext.begin(mod, page)\n"
     "    tfe_ext.cur_mod, tfe_ext.cur_page = mod, page\n"
-    "    for _, ev in ipairs({ \"load\", \"show\" }) do\n"
+    "    for _, ev in ipairs({ \"load\", \"show\", \"ready\" }) do\n"
     "        local list = tfe_ext.handlers[page .. \":\" .. ev]\n"
     "        if list ~= nil then\n"
     "            for i = #list, 1, -1 do if list[i].mod == mod then table.remove(list, i) end end\n"
@@ -1850,18 +1851,18 @@ static const char EM_HELPER[] =
     "function tfe_ext.finish() tfe_ext.cur_mod, tfe_ext.cur_page = nil, nil end\n"
     "-- the page is loading: its handlers come again from the extension files that follow (a mod switched off has none)\n"
     "function tfe_ext.reset(page)\n"
-    "    tfe_ext.handlers[page .. \":load\"], tfe_ext.handlers[page .. \":show\"] = nil, nil\n"
+    "    tfe_ext.handlers[page .. \":load\"], tfe_ext.handlers[page .. \":show\"], tfe_ext.handlers[page .. \":ready\"] = nil, nil, nil\n"
     "    tfe_ext.cur_mod, tfe_ext.cur_page = nil, nil\n"
     "    tfe_ext.loading = page\n"
     "end\n"
     "-- v74: a template's handlers come again from its extension files (a template's scripts run with each page built on it)\n"
     "function tfe_ext.reset_tpl(tpl)\n"
-    "    tfe_ext.handlers[tpl .. \":load\"], tfe_ext.handlers[tpl .. \":show\"] = nil, nil\n"
+    "    tfe_ext.handlers[tpl .. \":load\"], tfe_ext.handlers[tpl .. \":show\"], tfe_ext.handlers[tpl .. \":ready\"] = nil, nil, nil\n"
     "    tfe_ext.cur_mod, tfe_ext.cur_page = nil, nil\n"
     "end\n"
     "function tfe_ext.on(event, fn)\n"
     "    local page, mod = tfe_ext.cur_page, tfe_ext.cur_mod\n"
-    "    if page == nil or type(fn) ~= \"function\" or (event ~= \"load\" and event ~= \"show\") then return false end\n"
+    "    if page == nil or type(fn) ~= \"function\" or (event ~= \"load\" and event ~= \"show\" and event ~= \"ready\") then return false end\n"
     "    local key = page .. \":\" .. event\n"
     "    tfe_ext.handlers[key] = tfe_ext.handlers[key] or {}\n"
     "    table.insert(tfe_ext.handlers[key], { mod = mod, fn = fn })\n"
@@ -1886,6 +1887,26 @@ static const char EM_HELPER[] =
     "        if not ok then print(\"tfe_ext: \" .. tostring(h.mod) .. \" (\" .. key .. \", \" .. event .. \"): \" .. tostring(err)) end\n"
     "    end\n"
     "end\n"
+    "-- v75: \"ready\" handlers for the page or its templates?\n"
+    "local function tfe_ext_has(page, event)\n"
+    "    local chain = tfe_ext.tpls[page]\n"
+    "    local function any(key) local l = tfe_ext.handlers[key .. \":\" .. event]; return l ~= nil and #l > 0 end\n"
+    "    if chain ~= nil then for _, t in ipairs(chain) do if any(t) then return true end end end\n"
+    "    return any(page)\n"
+    "end\n"
+    "-- v75: \"ready\" once the page's data-bound content exists after a load / show, and again whenever it changes: the engine sends\n"
+    "-- the custom event tfe_ready to the open pages after such a menu update (and after the first one an ask, tfe_call(\"engine.ready\"),\n"
+    "-- came before); one listener per document\n"
+    "local function tfe_ext_ask_ready(page, document)\n"
+    "    if document == nil or type(tfe_call) ~= \"function\" or not tfe_ext_has(page, \"ready\") then return end\n"
+    "    if document:GetAttribute(\"tfe-ready\") == nil then\n"
+    "        document:SetAttribute(\"tfe-ready\", page)\n"
+    "        document:AddEventListener(\"tfe_ready\", function()\n"
+    "            if tfe_ext_has(page, \"ready\") then tfe_ext.fire(page, \"ready\", document) end\n"
+    "        end, false)\n"
+    "    end\n"
+    "    tfe_call(\"engine.ready\")\n"
+    "end\n"
     "-- the page's templates' handlers (v74, outermost first), then its own; tfe_ext.page: the page they're for\n"
     "function tfe_ext.fire(page, event, document)\n"
     "    if event == \"load\" then tfe_ext.loading = nil end\n"
@@ -1893,6 +1914,7 @@ static const char EM_HELPER[] =
     "    local chain = tfe_ext.tpls[page]\n"
     "    if chain ~= nil then for _, t in ipairs(chain) do tfe_ext_run(t, event, document) end end\n"
     "    tfe_ext_run(page, event, document)\n"
+    "    if event == \"load\" or event == \"show\" then tfe_ext_ask_ready(page, document) end\n"
     "end\n";
 
 // a Lua long string holding text, at the lowest level text doesn't close (a newline after the opening bracket is skipped
@@ -2711,12 +2733,12 @@ static int SettingsStateText(char *body, size_t bn)
     int n = _snprintf_s(body, bn, _TRUNCATE,
         "return { version = \"%s\", file = %s, chain = %s,\n"
         "  unsaved = %s, plugins = { %s },\n"
-        "  feat = { pictures = %s, overlay = %s, icons = %s, lists = %s, menu = %s, lua = %s, ext = %s, items = %s, frame = %s, bitmaps = %s, keep = %s, dds = %s, menukeep = %s, handlers = %s, alpha = %s, mappages = %s, scripts = %s, keys = %s, tabs = %s, lang = %s } }\n",
+        "  feat = { pictures = %s, overlay = %s, icons = %s, lists = %s, menu = %s, lua = %s, ext = %s, items = %s, frame = %s, bitmaps = %s, keep = %s, dds = %s, menukeep = %s, handlers = %s, alpha = %s, mappages = %s, scripts = %s, keys = %s, tabs = %s, lang = %s, ready = %s } }\n",
         TFE_VERSION, fileQ, chainQ,
         g_tsUnsaved ? "true" : "false", plug,
         (f & FEAT_PICTURES) ? "true" : "false", (f & FEAT_OVERLAY) ? "true" : "false", (f & FEAT_ICONS) ? "true" : "false",
         (f & FEAT_LISTS) ? "true" : "false", (f & FEAT_MENU) ? "true" : "false", (f & FEAT_LUA) ? "true" : "false",
-        (f & FEAT_EXT) ? "true" : "false", (f & FEAT_OVL_ITEMS) ? "true" : "false", (f & FEAT_OVL_FRAME) ? "true" : "false", (f & FEAT_OVL_BITMAPS) ? "true" : "false", (f & FEAT_OVL_KEEP) ? "true" : "false", (f & FEAT_DDS32) ? "true" : "false", (f & FEAT_OVL_MENU) ? "true" : "false", (f & FEAT_OVL_HANDLERS) ? "true" : "false", (f & FEAT_OVL_ALPHA) ? "true" : "false", (f & FEAT_MAP_PAGES) ? "true" : "false", (f & FEAT_SQUIRREL) ? "true" : "false", (f & FEAT_KEYS) ? "true" : "false", (f & FEAT_TABS) ? "true" : "false", (f & FEAT_LANG) ? "true" : "false");
+        (f & FEAT_EXT) ? "true" : "false", (f & FEAT_OVL_ITEMS) ? "true" : "false", (f & FEAT_OVL_FRAME) ? "true" : "false", (f & FEAT_OVL_BITMAPS) ? "true" : "false", (f & FEAT_OVL_KEEP) ? "true" : "false", (f & FEAT_DDS32) ? "true" : "false", (f & FEAT_OVL_MENU) ? "true" : "false", (f & FEAT_OVL_HANDLERS) ? "true" : "false", (f & FEAT_OVL_ALPHA) ? "true" : "false", (f & FEAT_MAP_PAGES) ? "true" : "false", (f & FEAT_SQUIRREL) ? "true" : "false", (f & FEAT_KEYS) ? "true" : "false", (f & FEAT_TABS) ? "true" : "false", (f & FEAT_LANG) ? "true" : "false", (f & FEAT_READY) ? "true" : "false");
     return n > 0;
 }
 // --- Settings the mods and plugins declare (v59): the settings page's Mods tab ---------------------------------------------
@@ -3923,10 +3945,140 @@ static void InstallLang(void)   // DllMain
     InterlockedOr(&g_tfeFeat, FEAT_LANG);
     Log("languages: mods' localization files (localization/<language>.txt) on");
 }
+// --- v75 (1.10.0): "ready" for page extensions ---------------------------------------------------------------------------
+// A page's data-bound content (data-for rows: the objectives, the shop's lists ...) is made by Rml::Context::Update, after
+// the page's onload / onshow, and made again whenever the game changes the data (the briefing's objectives once the
+// mission's values are in). tfe_ext.on("ready", fn) runs fn after that: on each load / show of a page that has "ready"
+// handlers, the helper listens on its document for the custom event "tfe_ready" and asks for it (tfe_call("engine.ready"));
+// this wrap of Context::Update sends it to every open document of a context after its first update that began after an ask
+// (an ask made during an update waits for the next, whose data pass covers a page opened inside the first), and after
+// every update of it in which a data view changed (Rml::DataViews::Update said so) - any data model's, not only the
+// page's. The type is the one the listener made (Rml adds custom types by name); before any listener there's none and
+// nothing is sent.
+typedef unsigned char (*RmlUpdateFn)(void *ctx);
+typedef unsigned char (*RmlViewsFn)(void *views, void *model, void *dirty);
+typedef unsigned char (*RmlDispatchFn)(void *target, unsigned short id, const void *type, const void *params,
+                                       unsigned char interruptible, unsigned char bubbles, int phase);
+static RmlUpdateFn volatile g_rmlUpdNext;
+static RmlViewsFn volatile g_rmlViewsNext;
+static int g_readyOn, g_readyErr, g_readyLogged;
+// (review) Several Rml contexts can update in one frame, and a "ready" handler can open or close a page, which may run an
+// update inside the send. So: an ask is a number (g_askSeq) and each context sends once for each new one, as does a data
+// pass outside any update (Rml's LoadDocument updates a new page's views: g_loadSeq); a view changed during an update
+// counts for that update's own context; nested updates (inside another update or inside a send) never send, their
+// changes wait for the context's next outer update; a page closed during a send isn't sent to.
+static volatile LONG g_askSeq, g_loadSeq;
+static int g_updDepth, g_sendDepth, g_viewsFlag;   // game thread only
+typedef struct { void *ctx; LONG ask, load; int pending, run, warned; } ReadyCtx;
+static ReadyCtx g_readyCtx[8];
+static ReadyCtx *ReadySlot(void *ctx)
+{
+    for (int i = 0; i < 8; i++) if (g_readyCtx[i].ctx == ctx) return &g_readyCtx[i];
+    for (int i = 0; i < 8; i++) if (!g_readyCtx[i].ctx) { g_readyCtx[i].ctx = ctx; return &g_readyCtx[i]; }
+    return NULL;   // more contexts than that: none of the game's (logged once by the caller)
+}
+
+// the "tfe_ready" spec: its id, flags and type (a copy: inline, short), 0 when Rml has no such type yet
+static int ReadySpec(unsigned short *id, unsigned long long str[4], unsigned char *intr, unsigned char *bub, int *phase)
+{
+    unsigned char **vec = *(unsigned char ***)(g_exe + RVA_RML_EVSPECS);   // std::vector<EventSpecification>*
+    if (!vec || !vec[0]) return 0;
+    for (unsigned char *sp = vec[0]; sp + 0x30 <= vec[1]; sp += 0x30) {
+        size_t len = *(size_t *)(sp + 0x18), cap = *(size_t *)(sp + 0x20);
+        const char *t = cap > 15 ? *(const char **)(sp + 8) : (const char *)(sp + 8);
+        if (len != 9 || cap > 15 || memcmp(t, "tfe_ready", 9) != 0) continue;
+        *id = *(unsigned short *)sp; memcpy(str, sp + 8, 32);
+        *intr = sp[0x28]; *bub = sp[0x29]; *phase = *(int *)(sp + 0x2C);
+        return 1;
+    }
+    return 0;
+}
+// the root's DOM children now (the documents): a pointer to the first and how many
+static void **ReadyDocs(unsigned char *root, ptrdiff_t *n)
+{
+    void **b = *(void ***)(root + OFF_ELEM_KIDS), **e = *(void ***)(root + OFF_ELEM_KIDS + 8);
+    *n = (b && e > b) ? (e - b) - *(int *)(root + OFF_ELEM_NONDOM) : 0;
+    if (*n < 0) *n = 0;
+    return b;
+}
+static void ReadySend(void *ctx)
+{
+    unsigned short id; unsigned long long type[4]; unsigned char intr, bub; int phase;
+    if (!ReadySpec(&id, type, &intr, &bub, &phase)) return;
+    unsigned char *root = *(unsigned char **)((unsigned char *)ctx + OFF_CTX_ROOT);
+    if (!root) return;
+    ptrdiff_t n;
+    void **b = ReadyDocs(root, &n), *docs[64];
+    if (n > 64) n = 64;
+    if (n <= 0) return;
+    memcpy(docs, b, (size_t)n * sizeof docs[0]);   // a handler may open or close a page
+    unsigned long long params[3] = { 0, 0, 0 };    // an empty Rml::Dictionary
+    for (ptrdiff_t i = 0; i < n; i++) {
+        ptrdiff_t m, k;
+        void **now = ReadyDocs(root, &m);          // still open? (an earlier handler may have closed it)
+        for (k = 0; k < m && now[k] != docs[i]; k++) {}
+        if (!docs[i] || k == m) continue;
+        ((RmlDispatchFn)(g_exe + RVA_RML_DISPATCH))(docs[i], id, type, params, intr, bub, phase);
+    }
+    if (!g_readyLogged) { g_readyLogged = 1; Log("page extensions: the first \"ready\" sent (%d open pages)", (int)n); }
+}
+static unsigned char RmlViewsWrap(void *views, void *model, void *dirty)   // game thread
+{
+    unsigned char changed = g_rmlViewsNext(views, model, dirty);
+    if (changed) {
+        if (g_updDepth > 0) g_viewsFlag = 1;            // the update running now
+        else InterlockedIncrement(&g_loadSeq);          // Rml's LoadDocument: every context's next update
+    }
+    return changed;
+}
+static unsigned char RmlUpdateWrap(void *ctx)   // game thread (the menus' frame, and other callers)
+{
+    LONG ask = g_askSeq, load = g_loadSeq;   // an ask or load during this update waits for the next one
+    int saved = g_viewsFlag;
+    g_viewsFlag = 0; g_updDepth++;
+    unsigned char r = g_rmlUpdNext(ctx);
+    g_updDepth--;
+    int changed = g_viewsFlag;
+    g_viewsFlag = saved;
+    if (!g_readyOn) return r;
+    ReadyCtx *c = ReadySlot(ctx);
+    if (!c) { if (!g_readyErr++) Log("page extensions: more than 8 menu contexts - \"ready\" left out for the rest"); return r; }
+    if (g_updDepth > 0 || g_sendDepth > 0) { c->pending |= changed; return r; }   // nested: the outer update sends
+    int send = changed || c->pending || c->ask != ask || c->load != load;
+    c->ask = ask; c->load = load; c->pending = 0;
+    if (!send) { c->run = 0; return r; }
+    if (changed && ++c->run == 300 && !c->warned) {   // about 5 s of updates in a row with changed data
+        c->warned = 1;
+        Log("page extensions: \"ready\" has come on %d menu updates in a row (a handler adding data-bound elements?)", c->run);
+    }
+    g_sendDepth++;
+    __try { ReadySend(ctx); }
+    __except (EXCEPTION_EXECUTE_HANDLER) { if (!g_readyErr++) Log("ERROR page extensions: sending \"ready\" failed (exception %08lX) - off", GetExceptionCode()); g_readyOn = 0; }
+    g_sendDepth--;
+    return r;
+}
+static void InstallReady(void)   // DllMain
+{
+    if (!RVA_RML_CTX_UPDATE || !RVA_RML_VIEWS_UPDATE || !RVA_RML_DISPATCH || !RVA_RML_EVSPECS || !OFF_CTX_ROOT || !OFF_ELEM_KIDS || !OFF_ELEM_NONDOM || !(g_tfeFeat & FEAT_MENU)) {
+        Log("page extensions: the menus' update isn't where expected (or the menu route is off) - \"ready\" handlers never run");
+        return;
+    }
+    if (!HookWrap(g_exe + RVA_RML_VIEWS_UPDATE, (const unsigned char *)"\x4C\x89\x44\x24\x18\x48\x89\x54\x24\x10", 10, (void *)RmlViewsWrap, (void *volatile *)&g_rmlViewsNext, "page extensions (ready: data views)")) return;
+    if (!HookWrap(g_exe + RVA_RML_CTX_UPDATE, (const unsigned char *)"\x48\x89\x5C\x24\x20\x56\x57\x41\x57", 9, (void *)RmlUpdateWrap, (void *volatile *)&g_rmlUpdNext, "page extensions (ready: the menus' update)")) return;
+    g_readyOn = 1;
+    InterlockedOr(&g_tfeFeat, FEAT_READY);
+    Log("page extensions: \"ready\" on");
+}
 static int LuaDispatch(int argc, const char *const *argv, char *out, size_t on)
 {
     const char *name = argv[0];
     out[0] = 0;
+    if (!_stricmp(name, "engine.ready")) {   // v75: the page extensions' "ready" (the helper asks after a page's load / show)
+        if (!g_readyOn) return 0;
+        InterlockedIncrement(&g_askSeq);
+        strcpy_s(out, on, "ok");
+        return 1;
+    }
     if (!_stricmp(name, "engine.version")) { strcpy_s(out, on, TFE_VERSION); return 1; }
     if (!_stricmp(name, "engine.setting")) {   // v58: one of the engine's settings (tfengine.txt), nil when it isn't set
         if (argc < 2 || !argv[1]) return 0;
@@ -4290,4 +4442,5 @@ static void EngineFeatures(void)
     InstallModKeys();                // v73 (after v50: needs the menu route)
     InstallMenuTabs();              // v74 (after v50: needs the menu route)
     InstallLang();                  // v74 (needs the menu route)
+    InstallReady();                 // v75 (needs the menu route)
 }

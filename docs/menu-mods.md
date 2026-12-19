@@ -28,12 +28,16 @@ tfe_ext.on("load", function(document)        -- after the page's own onload
 end)
 tfe_ext.on("show", function(document)        -- after the page's own onshow, every time it is shown
 end)
+tfe_ext.on("ready", function(document)       -- once the page's data-bound content is made, and each time it changes (1.10.0)
+end)
 ```
 
-- `tfe_ext.on(event, fn)` adds `fn(document)` for `"load"` or `"show"`. As with modscript.lua, the mods run from the bottom of the mod list up, so the mod listed first runs last. An error in a handler, or in your file itself, is printed and the others still run.
+- `tfe_ext.on(event, fn)` adds `fn(document)` for `"load"`, `"show"` or `"ready"`. As with modscript.lua, the mods run from the bottom of the mod list up, so the mod listed first runs last. An error in a handler, or in your file itself, is printed and the others still run.
 - The page's own Lua tables (`main`, `shop`, `gscript` ...) are already defined when your file runs, so you can also wrap one of their functions. Save the original first, call it from yours, and only wrap once.
 - When the page loads again, its handlers start afresh from the extension files, so yours aren't added twice, and a mod switched off in the meantime has none.
 - Call `tfe_ext.on` while your file runs, not later from inside a handler.
+- **"ready" (1.10.0):** a page's data-bound content (its `data-for` rows and `{{ }}` values: the objectives, the shop's lists, the save lists) is made by the menus' update after `onload` / `onshow`, so `"load"` and `"show"` handlers don't find those rows yet. `"ready"` comes once they exist, and again after each menu update in which any data-bound content changed (the briefing's objectives change once the chosen difficulty's are in; but another page's data changing counts too, also for a page another page covers). So a handler runs several times: make it cheap, and take away what it added before adding it again. Don't add data-bound elements (`{{ }}`, `data-*` attributes) from a `"ready"` handler: they make new data views, which count as a change, and the handler would run on every update (the engine's log says so once). Template handlers get it too, with `tfe_ext.page` set as usual. Without the engine's support (an older engine, or the menus' update not found in this game build: the engine's log says so) it never comes.
+- `data-for` keeps its row template in the page as a hidden, empty element of the same tag: count rows by something inside them, not by the tag alone.
 - Pages built on a template with its own `onload` / `onshow` (the pause menu's `sim_*` pages, the Options pages) call your handlers too, after the template's (1.8.0; before, `"show"` never came on those pages, nor `"load"` on Options').
 - **Styles (1.7.0):** `menu/ext/<page>.rcss` beside it is linked into the page after the page's own stylesheets, in the same order as the scripts, so the mod listed first comes last and its rules win where two mods style the same thing. A page extension can't add a stylesheet from Lua, so this is the way to give a page your look. It works without a `.lua` too. Pictures in it need absolute paths, as everywhere in the menus: write `/mods/@self/menu/assets/x.png` and the engine puts in the name your mod is mounted under (its kpf's name, or a Steam Workshop item's number).
 

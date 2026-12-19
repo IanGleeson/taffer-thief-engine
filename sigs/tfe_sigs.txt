@@ -55,3 +55,10 @@ RVA_FN_SAVECONFIG          0x0294F60  exe  # v73: void SaveConfig(void): kexengi
 RVA_FN_LANG_GET            0x03801F0  exe  # v74 engine: the translations object (kexTranslationEx, a function-local static: returns it, made the first time)
 RVA_FN_LANG_RELOAD         0x0029560  exe  # v74 engine: kexTranslationEx::ReloadLanguages(this): every localization/*.txt the file system lists, files of one [!meta] id added together
 RVA_FN_LANG_FILE           0x002A150  exe  # v74 engine: kexTranslationEx: one language file (this, data, size) -> bool: its [!meta] id read, a new language made or the text added to that one (the provider's Add)
+RVA_RML_CTX_UPDATE         0x0828AB0  exe  # v75 engine (1.10.0): Rml::Context::Update(ctx): data models (data-for rows made), then each document's update; the menus' frame calls it (0x1E3540)
+RVA_RML_DISPATCH           0x088D040  exe  # v75: Rml::EventDispatcher::DispatchEvent(Element *target, EventId id, const String &type, const Dictionary &params, bool interruptible, bool bubbles, DefaultActionPhase): the kex-joystick event's sender uses it (0x1E2D40)
+RVA_RML_EVSPECS            0x19D4168  exe  # v75: Rml's event specifications (std::vector* of 0x30-byte specs: u16 id, String type at +8, interruptible +28h, bubbles +29h, default action +2Ch; custom types added by name)
+OFF_CTX_ROOT               0xE0       exe @0x0828CA0   # v75: Rml::Context: its root element (the documents are its children)
+OFF_ELEM_KIDS              0x18       exe @0x0828CA7   # v75: Rml::Element: children (std::vector<Element*> begin; end at +8 from it)
+OFF_ELEM_NONDOM            0x30       exe @0x0828CB8   # v75: Rml::Element: how many of the children at the end aren't DOM children
+RVA_RML_VIEWS_UPDATE       0x09025C0  exe  # v75: Rml::DataViews::Update(views, model, dirty variables) -> bool: a data model's views brought up to date, true when one changed (Context::Update calls it per model)
